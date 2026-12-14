@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "limo-opportunity-sync": {
+      "schedule": "*/15 * * * *",
+      "jitter": 15,
+      "path": "/api/schedules/limo-sync",
+      "requestMethod": "POST"
+    }
+  }
+}
