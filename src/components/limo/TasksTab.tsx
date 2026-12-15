@@ -121,7 +121,7 @@ export function TasksTab({
                     </p>
                   )}
                   {task.last_error && (
-                    <p className="text-xs text-rose-300 mt-1 font-mono">
+                    <p className="text-xs text-rose-300 mt-1 font-mono break-words">
                       {task.last_error}
                     </p>
                   )}

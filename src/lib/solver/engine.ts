@@ -1,6 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { generateText, Output } from "ai";
 import { createGateway } from "@ai-sdk/gateway";
+import { createGoogleGenerativeAI } from "@ai-sdk/google";
+import { createOpenAI } from "@ai-sdk/openai";
 import { z } from "zod";
 import { metric } from "@vercel/functions";
 import type { Database, Json } from "@/types/database";
@@ -39,29 +41,139 @@ const GeneratedSolutionSchema = z.object({
     .max(5),
 });
 
-async function resolveLanguageModel(
+export interface LanguageModelCandidate {
+  provider: "google_ai" | "openai" | "ai_gateway";
+  model: Parameters<typeof generateText>[0]["model"];
+  modelLabel: string;
+}
+
+export function mapGoogleModelId(preferredModel: string): string {
+  const clean = preferredModel.trim();
+  if (clean.startsWith("google/")) {
+    const bare = clean.slice("google/".length);
+    if (bare === "gemini-3-flash") {
+      return "gemini-2.5-flash";
+    }
+    return bare;
+  }
+  return "gemini-2.5-flash";
+}
+
+export function mapOpenAIModelId(preferredModel: string): string {
+  const clean = preferredModel.trim();
+  if (clean.startsWith("openai/")) {
+    return clean.slice("openai/".length);
+  }
+  return "gpt-4.1-mini";
+}
+
+export function buildModelCandidatesFromSecrets(params: {
+  preferredModel: string;
+  googleKey?: string | null;
+  openaiKey?: string | null;
+  gatewayKey?: string | null;
+  includeOidcFallback?: boolean;
+}): LanguageModelCandidate[] {
+  const preferred = params.preferredModel || "google/gemini-3-flash";
+  const candidates: LanguageModelCandidate[] = [];
+
+  if (params.googleKey) {
+    const googleId = mapGoogleModelId(preferred);
+    const google = createGoogleGenerativeAI({ apiKey: params.googleKey });
+    candidates.push({
+      provider: "google_ai",
+      model: google(googleId),
+      modelLabel: `google/${googleId}`,
+    });
+  }
+
+  if (params.openaiKey) {
+    const openaiId = mapOpenAIModelId(preferred);
+    const openai = createOpenAI({ apiKey: params.openaiKey });
+    candidates.push({
+      provider: "openai",
+      model: openai(openaiId),
+      modelLabel: `openai/${openaiId}`,
+    });
+  }
+
+  if (params.gatewayKey) {
+    const gateway = createGateway({ apiKey: params.gatewayKey });
+    candidates.push({
+      provider: "ai_gateway",
+      model: gateway(preferred),
+      modelLabel: preferred,
+    });
+  }
+
+  if (!params.gatewayKey && (params.includeOidcFallback ?? true)) {
+    // Plain "provider/model" routes via Vercel AI Gateway OIDC automatically when deployed on Vercel
+    candidates.push({
+      provider: "ai_gateway",
+      model: preferred,
+      modelLabel: preferred,
+    });
+  }
+
+  return candidates;
+}
+
+async function resolveLanguageModelCandidates(
   supabase: SupabaseClient<Database>,
   userId: string,
   preferredModel: string
-) {
-  const gatewayCred = await getDecryptedVaultSecret(
-    supabase,
-    userId,
-    "ai_gateway"
-  );
-  const apiKey = gatewayCred?.secret || process.env.AI_GATEWAY_API_KEY;
-  if (apiKey) {
-    const gateway = createGateway({ apiKey });
-    return {
-      model: gateway(preferredModel || "google/gemini-3-flash"),
-      modelLabel: preferredModel || "google/gemini-3-flash",
-    };
+): Promise<LanguageModelCandidate[]> {
+  const [googleCred, openaiCred, gatewayCred] = await Promise.all([
+    getDecryptedVaultSecret(supabase, userId, "google_ai"),
+    getDecryptedVaultSecret(supabase, userId, "openai"),
+    getDecryptedVaultSecret(supabase, userId, "ai_gateway"),
+  ]);
+
+  return buildModelCandidatesFromSecrets({
+    preferredModel,
+    googleKey:
+      googleCred?.secret ||
+      process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
+      process.env.GEMINI_API_KEY,
+    openaiKey: openaiCred?.secret || process.env.OPENAI_API_KEY,
+    gatewayKey: gatewayCred?.secret || process.env.AI_GATEWAY_API_KEY,
+    includeOidcFallback: true,
+  });
+}
+
+async function generateStructuredWithFailover<T>(params: {
+  candidates: LanguageModelCandidate[];
+  schema: z.ZodType<T>;
+  prompt: string;
+}): Promise<{ output: T; modelLabel: string }> {
+  const errors: string[] = [];
+
+  for (const candidate of params.candidates) {
+    try {
+      const res = await generateText({
+        model: candidate.model,
+        output: Output.object({ schema: params.schema }),
+        prompt: params.prompt,
+      });
+      return { output: res.output, modelLabel: candidate.modelLabel };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "AI request failed";
+      errors.push(`[${candidate.provider}:${candidate.modelLabel}] ${msg}`);
+    }
   }
-  // On Vercel deployments with OIDC enabled, plain "provider/model" routes via AI Gateway OIDC automatically
-  return {
-    model: preferredModel || "google/gemini-3-flash",
-    modelLabel: preferredModel || "google/gemini-3-flash",
-  };
+
+  throw new Error(errors.join(" | ") || "No AI model providers available");
+}
+
+function formatSolverAiGuidance(rawMessage: string): string {
+  const needsCardOrKey =
+    /add-credit-card|credit card|insufficient|unauthorized|api key/i.test(
+      rawMessage
+    );
+  const guidance = needsCardOrKey
+    ? "Save a Google Gemini API key (google_ai, free tier without a Vercel credit card) or OpenAI key (openai) in Settings → Credential Vault, or add a billing card on Vercel AI Gateway."
+    : "Check Settings → Credential Vault (`google_ai`, `openai`, or `ai_gateway`) or Vercel AI Gateway OIDC configuration.";
+  return `${rawMessage} ${guidance}`;
 }
 
 export async function analyzeOpportunityRequirements(params: {
@@ -69,19 +181,22 @@ export async function analyzeOpportunityRequirements(params: {
   userId: string;
   workspace: WorkspaceRow;
   opportunity: OpportunityRow;
+  candidates?: LanguageModelCandidate[];
 }): Promise<RequirementsSpec> {
-  const { model } = await resolveLanguageModel(
-    params.supabase,
-    params.userId,
-    params.workspace.preferred_ai_model
-  );
+  const candidates =
+    params.candidates ??
+    (await resolveLanguageModelCandidates(
+      params.supabase,
+      params.userId,
+      params.workspace.preferred_ai_model
+    ));
 
   const rulesJson = JSON.stringify(params.opportunity.submission_rules ?? {});
   const isSecurity = params.opportunity.category === "security_scope";
 
-  const { output } = await generateText({
-    model,
-    output: Output.object({ schema: RequirementsSchema }),
+  const { output } = await generateStructuredWithFailover({
+    candidates,
+    schema: RequirementsSchema,
     prompt: [
       "Analyze this real online engineering/problem-solving opportunity and extract precise implementation requirements.",
       `Platform: ${params.opportunity.platform_slug}`,
@@ -179,6 +294,12 @@ export async function solveTaskWithVerification(params: {
     .update({ status: "in_progress" })
     .eq("id", opportunity.id);
 
+  const candidates = await resolveLanguageModelCandidates(
+    supabase,
+    userId,
+    workspace.preferred_ai_model
+  );
+
   let requirementsSpec = task.requirements_spec as unknown as RequirementsSpec;
   if (!requirementsSpec || !requirementsSpec.objective) {
     try {
@@ -187,6 +308,7 @@ export async function solveTaskWithVerification(params: {
         userId,
         workspace,
         opportunity,
+        candidates,
       });
       await supabase
         .from("limo_tasks")
@@ -203,7 +325,7 @@ export async function solveTaskWithVerification(params: {
         .from("limo_tasks")
         .update({
           status: "failed",
-          last_error: `Requirement analysis failed: ${msg}. Ensure Vercel AI Gateway OIDC or AI_GATEWAY_API_KEY is configured in Vault.`,
+          last_error: `Requirement analysis failed: ${formatSolverAiGuidance(msg)}`,
         })
         .eq("id", task.id)
         .select("*")
@@ -252,12 +374,7 @@ export async function solveTaskWithVerification(params: {
   let lastErrorFeedback = "";
   let latestSolution: SolutionRow | null = null;
   const maxAttempts = Math.max(1, Math.min(task.max_retries, 3));
-
-  const { model, modelLabel } = await resolveLanguageModel(
-    supabase,
-    userId,
-    workspace.preferred_ai_model
-  );
+  let usedModelLabel = candidates[0]?.modelLabel || workspace.preferred_ai_model;
 
   for (let i = 0; i < maxAttempts; i++) {
     // Re-check emergency stop before each retry iteration
@@ -296,9 +413,9 @@ export async function solveTaskWithVerification(params: {
 
     let generated: z.infer<typeof GeneratedSolutionSchema>;
     try {
-      const res = await generateText({
-        model,
-        output: Output.object({ schema: GeneratedSolutionSchema }),
+      const res = await generateStructuredWithFailover({
+        candidates,
+        schema: GeneratedSolutionSchema,
         prompt: [
           "You are LIMO's autonomous software engineering solver. Produce a complete, self-contained, runnable solution AND an automated unit test suite.",
           "CRITICAL EXECUTION RULES:",
@@ -320,13 +437,14 @@ export async function solveTaskWithVerification(params: {
         ].join("\n"),
       });
       generated = res.output;
+      usedModelLabel = res.modelLabel;
     } catch (aiErr) {
       const msg = aiErr instanceof Error ? aiErr.message : "AI generation failed";
       const { data: failed } = await supabase
         .from("limo_tasks")
         .update({
           status: "failed",
-          last_error: `AI solution generation failed: ${msg}`,
+          last_error: `AI solution generation failed: ${formatSolverAiGuidance(msg)}`,
         })
         .eq("id", task.id)
         .select("*")
@@ -367,7 +485,7 @@ export async function solveTaskWithVerification(params: {
         test_stdout: verification.stdout,
         test_stderr: verification.stderr,
         verification_hash: verification.verificationHash,
-        ai_model: modelLabel,
+        ai_model: usedModelLabel,
         execution_runtime: verification.executionRuntime,
         duration_ms: verification.durationMs,
       })

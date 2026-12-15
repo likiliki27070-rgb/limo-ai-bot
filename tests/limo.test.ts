@@ -20,6 +20,11 @@ import {
 import { verifySolutionInSandbox } from "../src/lib/solver/verifier";
 import { discoverGitHubOpportunities } from "../src/lib/integrations/github";
 import { discoverCodeforcesOpportunities } from "../src/lib/integrations/codeforces";
+import {
+  buildModelCandidatesFromSecrets,
+  mapGoogleModelId,
+  mapOpenAIModelId,
+} from "../src/lib/solver/engine";
 
 test("Vault AES-256-GCM encrypts, decrypts, and isolates per user", () => {
   const userA = "11111111-1111-1111-1111-111111111111";
@@ -196,4 +201,27 @@ test("Live discovery connectors parse GitHub Bounties & Codeforces APIs", async 
   assert.equal(cf.error, undefined);
   assert.ok(cf.items.length > 0, "Expected live Codeforces problems");
   assert.ok(cf.items[0].external_url.startsWith("https://codeforces.com/"));
+});
+
+test("AI solver provider routing prioritizes direct Vault keys ahead of Vercel AI Gateway", () => {
+  assert.equal(mapGoogleModelId("google/gemini-3-flash"), "gemini-2.5-flash");
+  assert.equal(mapGoogleModelId("google/gemini-2.5-pro"), "gemini-2.5-pro");
+  assert.equal(mapOpenAIModelId("openai/gpt-4.1-mini"), "gpt-4.1-mini");
+  assert.equal(mapOpenAIModelId("google/gemini-3-flash"), "gpt-4.1-mini");
+
+  const candidates = buildModelCandidatesFromSecrets({
+    preferredModel: "google/gemini-3-flash",
+    googleKey: "AIza_test_direct_google_key",
+    openaiKey: "sk-test-direct-openai-key",
+    includeOidcFallback: true,
+  });
+
+  assert.deepEqual(
+    candidates.map((c) => [c.provider, c.modelLabel]),
+    [
+      ["google_ai", "google/gemini-2.5-flash"],
+      ["openai", "openai/gpt-4.1-mini"],
+      ["ai_gateway", "google/gemini-3-flash"],
+    ]
+  );
 });

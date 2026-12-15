@@ -171,8 +171,10 @@ export function SettingsTab({ snapshot, onRefresh, onNotify }: SettingsTabProps)
                 }
                 className="w-full px-3 py-2 rounded-xl bg-[#070a0f] border border-slate-700 text-xs text-white focus:outline-none"
               >
-                <option value="github">GitHub PAT (PR Submissions)</option>
+                <option value="google_ai">Google Gemini API Key (Direct / Free tier)</option>
+                <option value="openai">OpenAI API Key (Direct)</option>
                 <option value="ai_gateway">Vercel AI Gateway Key</option>
+                <option value="github">GitHub PAT (PR Submissions)</option>
                 <option value="hackerone">HackerOne API Token</option>
                 <option value="razorpayx">RazorpayX Key Secret (UPI)</option>
               </select>
@@ -248,6 +250,20 @@ export function SettingsTab({ snapshot, onRefresh, onNotify }: SettingsTabProps)
               placeholder="Paste token or secret (encrypted before DB write)"
               className="w-full px-3 py-2 rounded-xl bg-[#070a0f] border border-slate-700 text-xs font-mono text-white focus:outline-none"
             />
+            {providerSlug === "google_ai" && (
+              <p className="text-[11px] text-slate-400 mt-1.5">
+                Get a free Gemini API key from{" "}
+                <a
+                  href="https://aistudio.google.com/apikey"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-emerald-400 underline"
+                >
+                  Google AI Studio
+                </a>{" "}
+                — bypasses the Vercel AI Gateway credit-card requirement.
+              </p>
+            )}
           </div>
 
           <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
@@ -337,7 +353,7 @@ export function SettingsTab({ snapshot, onRefresh, onNotify }: SettingsTabProps)
 
           <div>
             <label className="block text-xs text-slate-300 mb-1">
-              AI Solver Model (Vercel AI Gateway)
+              AI Solver Model (Direct Provider or AI Gateway)
             </label>
             <select
               value={aiModel}
@@ -345,7 +361,9 @@ export function SettingsTab({ snapshot, onRefresh, onNotify }: SettingsTabProps)
               className="w-full px-3 py-2 rounded-xl bg-[#070a0f] border border-slate-700 text-xs font-mono text-white focus:outline-none"
             >
               <option value="google/gemini-3-flash">google/gemini-3-flash</option>
+              <option value="google/gemini-2.5-flash">google/gemini-2.5-flash</option>
               <option value="google/gemini-2.5-pro">google/gemini-2.5-pro</option>
+              <option value="openai/gpt-4.1-mini">openai/gpt-4.1-mini</option>
               <option value="anthropic/claude-sonnet-5.5">anthropic/claude-sonnet-5.5</option>
               <option value="anthropic/claude-sonnet-4.6">anthropic/claude-sonnet-4.6</option>
             </select>

@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@ai-sdk/gateway": "latest",
+    "@ai-sdk/google": "^4.0.139",
+    "@ai-sdk/openai": "^4.0.134",
     "@supabase/ssr": "latest",
     "@supabase/supabase-js": "latest",
     "@vercel/functions": "^3.10.0",

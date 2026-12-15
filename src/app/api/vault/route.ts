@@ -99,6 +99,35 @@ async function verifyProviderCredential(
       };
     }
 
+    if (provider === "google_ai") {
+      const res = await fetch(
+        "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1",
+        {
+          headers: { "x-goog-api-key": secret },
+          signal: AbortSignal.timeout(8000),
+        }
+      );
+      return {
+        verified: res.ok,
+        details: res.ok
+          ? "Verified Google Gemini API key (direct, no Vercel card needed)"
+          : `Google AI returned HTTP ${res.status}`,
+      };
+    }
+
+    if (provider === "openai") {
+      const res = await fetch("https://api.openai.com/v1/models", {
+        headers: { Authorization: `Bearer ${secret}` },
+        signal: AbortSignal.timeout(8000),
+      });
+      return {
+        verified: res.ok,
+        details: res.ok
+          ? "Verified OpenAI API key"
+          : `OpenAI returned HTTP ${res.status}`,
+      };
+    }
+
     return { verified: true, details: "Encrypted and stored in vault" };
   } catch (err) {
     return {
