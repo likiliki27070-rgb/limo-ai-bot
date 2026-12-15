@@ -59,7 +59,7 @@ export function OverviewTab({ snapshot, onNavigate }: OverviewTabProps) {
     {
       label: "Pending UPI Payments",
       value: `₹${metrics.pendingPaymentsInr.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`,
-      sub: `Target ${snapshot.workspace.default_upi_vpa}`,
+      sub: "Owner-authorized UPI destination (hidden)",
       icon: Clock,
       tone: "text-amber-300 bg-amber-500/10 border-amber-500/20",
       target: "payouts" as const,
@@ -67,7 +67,7 @@ export function OverviewTab({ snapshot, onNavigate }: OverviewTabProps) {
     {
       label: "Completed UPI Payouts",
       value: `₹${metrics.completedPaymentsInr.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`,
-      sub: "Verified with UTR reference",
+      sub: "Protected settlement ledger",
       icon: IndianRupee,
       tone: "text-cyan-300 bg-cyan-500/10 border-cyan-500/20",
       target: "payouts" as const,

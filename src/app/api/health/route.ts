@@ -12,7 +12,6 @@ export async function GET() {
     tagline: "Discover. Solve. Submit. Earn.",
     status: supabaseConfigured ? "healthy" : "misconfigured",
     supabaseConfigured,
-    defaultUpiTarget: process.env.LIMO_DEFAULT_UPI_ID || "likithanr640-1@oksbi",
     timestamp: new Date().toISOString(),
   });
 }

@@ -4,6 +4,8 @@ import { useState } from "react";
 import type { DashboardSnapshot } from "@/types/limo";
 import {
   CheckCircle2,
+  Eye,
+  EyeOff,
   IndianRupee,
   Loader2,
   Lock,
@@ -12,6 +14,7 @@ import {
   ShieldCheck,
   Wallet,
 } from "lucide-react";
+import { maskTransactionId, maskUpiVpa } from "@/lib/security/mask";
 
 interface PayoutsTabProps {
   snapshot: DashboardSnapshot;
@@ -32,6 +35,7 @@ export function PayoutsTab({ snapshot, onRefresh, onNotify }: PayoutsTabProps) {
   const [newVpa, setNewVpa] = useState("");
   const [newBeneficiary, setNewBeneficiary] = useState(workspace.display_name);
   const [confirmVpaByTx, setConfirmVpaByTx] = useState<Record<string, string>>({});
+  const [showSensitiveIds, setShowSensitiveIds] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
 
   async function initiatePayout(e: React.FormEvent) {
@@ -54,7 +58,7 @@ export function PayoutsTab({ snapshot, onRefresh, onNotify }: PayoutsTabProps) {
       setAmountInr("");
       await onRefresh();
       onNotify(
-        `Payout initiated to ${upiVpa}. Owner authorization required below.`,
+        `Payout initiated to ${maskUpiVpa(upiVpa)}. Owner authorization required below.`,
         "ok"
       );
     } catch (err) {
@@ -88,7 +92,9 @@ export function PayoutsTab({ snapshot, onRefresh, onNotify }: PayoutsTabProps) {
       onNotify(
         decision === "approve"
           ? `Payout ${json.transaction?.status} (${json.transaction?.provider_mode}) · Ref: ${
-              json.transaction?.utr_reference || "queued"
+              json.transaction?.utr_reference
+                ? maskTransactionId(json.transaction.utr_reference)
+                : "queued"
             }`
           : "Payout cancelled by owner.",
         "ok"
@@ -186,7 +192,7 @@ export function PayoutsTab({ snapshot, onRefresh, onNotify }: PayoutsTabProps) {
             >
               {payoutAccounts.map((acc) => (
                 <option key={acc.id} value={acc.upi_vpa}>
-                  {acc.upi_vpa} ({acc.beneficiary_name})
+                  {showSensitiveIds ? acc.upi_vpa : "••••••••"} ({acc.beneficiary_name})
                   {acc.is_default ? " · Default" : ""}
                 </option>
               ))}
@@ -236,11 +242,30 @@ export function PayoutsTab({ snapshot, onRefresh, onNotify }: PayoutsTabProps) {
           onSubmit={linkUpiAccount}
           className="bg-[#0d131d] border border-slate-800 rounded-2xl p-5 space-y-4"
         >
-          <div className="flex items-center gap-2">
-            <Wallet className="w-4 h-4 text-cyan-400" />
-            <h3 className="text-sm font-semibold text-white">
-              Authorized UPI Accounts
-            </h3>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Wallet className="w-4 h-4 text-cyan-400" />
+              <h3 className="text-sm font-semibold text-white">
+                Authorized UPI Accounts
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowSensitiveIds((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-medium text-slate-200 cursor-pointer"
+            >
+              {showSensitiveIds ? (
+                <>
+                  <EyeOff className="w-3.5 h-3.5" />
+                  Hide IDs
+                </>
+              ) : (
+                <>
+                  <Eye className="w-3.5 h-3.5" />
+                  Reveal IDs
+                </>
+              )}
+            </button>
           </div>
 
           <div className="space-y-2">
@@ -251,7 +276,7 @@ export function PayoutsTab({ snapshot, onRefresh, onNotify }: PayoutsTabProps) {
               >
                 <div>
                   <p className="font-mono font-semibold text-white">
-                    {acc.upi_vpa}
+                    {showSensitiveIds ? acc.upi_vpa : "••••••••"}
                   </p>
                   <p className="text-slate-400">
                     {acc.beneficiary_name} · {acc.provider}
@@ -314,7 +339,9 @@ export function PayoutsTab({ snapshot, onRefresh, onNotify }: PayoutsTabProps) {
                     <span className="font-mono font-bold text-white text-sm">
                       ₹{Number(tx.amount_inr).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
                     </span>
-                    <span className="font-mono text-cyan-300">→ {tx.upi_vpa}</span>
+                    <span className="font-mono text-cyan-300">
+                      → {showSensitiveIds ? tx.upi_vpa : "••••••••"}
+                    </span>
                     <span
                       className={`px-2 py-0.5 rounded uppercase text-[10px] font-mono ${
                         tx.provider_mode === "live"
@@ -336,11 +363,17 @@ export function PayoutsTab({ snapshot, onRefresh, onNotify }: PayoutsTabProps) {
                       {tx.status}
                     </span>
                   </div>
-                  <p className="font-mono text-slate-400">
-                    Payout ID: {tx.provider_payout_id || "pending"} · UTR:{" "}
-                    {tx.utr_reference || "awaiting settlement"} · Idempotency:{" "}
-                    {tx.idempotency_key}
-                  </p>
+                  {showSensitiveIds ? (
+                    <p className="font-mono text-slate-400">
+                      Payout ID: {tx.provider_payout_id || "pending"} · UTR:{" "}
+                      {tx.utr_reference || "awaiting settlement"} · Idempotency:{" "}
+                      {tx.idempotency_key}
+                    </p>
+                  ) : (
+                    <p className="font-mono text-slate-500">
+                      UPI &amp; Transaction IDs hidden (click Reveal IDs to inspect)
+                    </p>
+                  )}
                   {tx.failure_reason && (
                     <p className="text-rose-300">{tx.failure_reason}</p>
                   )}
@@ -349,7 +382,7 @@ export function PayoutsTab({ snapshot, onRefresh, onNotify }: PayoutsTabProps) {
                 {tx.approval_status === "pending_owner_approval" && (
                   <div className="flex flex-wrap items-center gap-2">
                     <input
-                      type="text"
+                      type={showSensitiveIds ? "text" : "password"}
                       value={confirmVpaByTx[tx.id] ?? tx.upi_vpa}
                       onChange={(e) =>
                         setConfirmVpaByTx((prev) => ({

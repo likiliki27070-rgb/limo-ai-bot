@@ -268,8 +268,7 @@ export default function LoginPage() {
         </div>
 
         <p className="text-center text-[11px] text-slate-500 mt-5">
-          Authorized platforms only · AES-256-GCM vault · UPI payout target{" "}
-          <span className="font-mono text-slate-400">likithanr640-1@oksbi</span>
+          Authorized platforms only · AES-256-GCM vault · Owner-authorized UPI settlements
         </p>
       </div>
     </div>

@@ -25,6 +25,11 @@ import {
   mapGoogleModelId,
   mapOpenAIModelId,
 } from "../src/lib/solver/engine";
+import {
+  maskTransactionId,
+  maskUpiVpa,
+  redactUpiAndTxIds,
+} from "../src/lib/security/mask";
 
 test("Vault AES-256-GCM encrypts, decrypts, and isolates per user", () => {
   const userA = "11111111-1111-1111-1111-111111111111";
@@ -224,4 +229,15 @@ test("AI solver provider routing prioritizes direct Vault keys ahead of Vercel A
       ["ai_gateway", "google/gemini-3-flash"],
     ]
   );
+});
+
+test("UI masking helpers hide UPI VPA and transaction IDs cleanly", () => {
+  assert.equal(maskUpiVpa("likithanr640-1@oksbi"), "li••••••@oksbi");
+  assert.equal(maskTransactionId("pout_SBX1234567890"), "••••••7890");
+  const redacted = redactUpiAndTxIds(
+    "Initialized default UPI likithanr640-1@oksbi ref pout_ABC12345 SBXUTR9988"
+  );
+  assert.equal(redacted.includes("likithanr640-1@oksbi"), false);
+  assert.equal(redacted.includes("pout_ABC12345"), false);
+  assert.equal(redacted.includes("SBXUTR9988"), false);
 });

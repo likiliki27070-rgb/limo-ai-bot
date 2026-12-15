@@ -203,10 +203,8 @@ export function LimoConsole({ initialSnapshot, userEmail }: LimoConsoleProps) {
                 </span>
               </div>
               <p className="text-[11px] text-slate-400 font-mono">
-                {userEmail} · UPI:{" "}
-                <span className="text-cyan-300">
-                  {snapshot.workspace.default_upi_vpa}
-                </span>
+                {userEmail} ·{" "}
+                <span className="text-cyan-300">Protected UPI Vault</span>
               </p>
             </div>
           </div>

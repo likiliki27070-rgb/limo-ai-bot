@@ -78,8 +78,8 @@ export async function ensureWorkspaceInitialized(
       severity: "security",
       entityType: "workspace",
       entityId: workspace.id,
-      summary: `Initialized LIMO operator workspace with default UPI ${DEFAULT_UPI_ID}`,
-      metadata: { default_upi_vpa: DEFAULT_UPI_ID },
+      summary: "Initialized LIMO operator workspace with protected UPI target",
+      metadata: { upi_configured: true },
     });
   }
 
