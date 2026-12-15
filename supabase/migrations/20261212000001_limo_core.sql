@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS public.limo_workspaces (
   user_id uuid NOT NULL UNIQUE REFERENCES auth.users(id) ON DELETE CASCADE,
   display_name text NOT NULL DEFAULT 'LIMO Operator',
   default_upi_vpa text NOT NULL DEFAULT 'likithanr640-1@oksbi'
-    CHECK (default_upi_vpa ~ '^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$'),
+    CHECK (default_upi_vpa ~ '^[a-zA-Z0-9._-]{2,255}@[a-zA-Z]{2,64}$'),
   emergency_stop boolean NOT NULL DEFAULT false,
   emergency_stop_reason text,
   emergency_stopped_at timestamptz,
@@ -226,7 +226,7 @@ CREATE TABLE IF NOT EXISTS public.limo_payout_accounts (
   user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   provider text NOT NULL DEFAULT 'razorpayx' CHECK (provider IN ('razorpayx')),
   account_type text NOT NULL DEFAULT 'vpa' CHECK (account_type IN ('vpa')),
-  upi_vpa text NOT NULL CHECK (upi_vpa ~ '^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$'),
+  upi_vpa text NOT NULL CHECK (upi_vpa ~ '^[a-zA-Z0-9._-]{2,255}@[a-zA-Z]{2,64}$'),
   beneficiary_name text NOT NULL,
   razorpay_contact_id text,
   razorpay_fund_account_id text,

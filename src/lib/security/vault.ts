@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 
-const UPI_VPA_REGEX = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/;
+const UPI_VPA_REGEX = /^[a-zA-Z0-9._-]{2,255}@[a-zA-Z]{2,64}$/;
 
 export const DEFAULT_UPI_ID =
   process.env.LIMO_DEFAULT_UPI_ID || "likithanr640-1@oksbi";
