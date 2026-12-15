@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { DashboardSnapshot } from "@/types/limo";
 import {
+  AlertTriangle,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -23,8 +24,14 @@ interface PayoutsTabProps {
 }
 
 export function PayoutsTab({ snapshot, onRefresh, onNotify }: PayoutsTabProps) {
-  const { metrics, payoutAccounts, payoutTransactions, rewards, workspace } =
+  const { metrics, payoutAccounts, payoutTransactions, rewards, workspace, vaultCredentials } =
     snapshot;
+  const hasLiveRazorpayX = vaultCredentials.some(
+    (c) => c.provider_slug === "razorpayx" && c.status === "active" && !c.is_sandbox
+  );
+  const liveSettledInr = payoutTransactions
+    .filter((tx) => tx.status === "processed" && tx.provider_mode === "live")
+    .reduce((acc, tx) => acc + Number(tx.amount_inr), 0);
   const defaultAccount =
     payoutAccounts.find((a) => a.is_default) || payoutAccounts[0];
 
@@ -137,6 +144,22 @@ export function PayoutsTab({ snapshot, onRefresh, onNotify }: PayoutsTabProps) {
 
   return (
     <div className="space-y-6">
+      {!hasLiveRazorpayX && (
+        <div className="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 text-xs text-amber-200 flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-semibold text-amber-100">
+              Sandbox Simulation Mode (No Real Bank Transfer)
+            </p>
+            <p className="text-amber-200/90 mt-0.5">
+              Live RazorpayX business payout credentials (<code>rzp_live_...</code> Key ID, Key Secret &amp; funded Source Account #) are not configured in{" "}
+              <strong>Settings → Credential Vault</strong>. Payouts processed here execute as simulated{" "}
+              <code>sandbox</code> records only and will not credit real INR to your UPI bank account until live funded RazorpayX keys are connected (or a bounty sponsor pays your merged PR/report directly).
+            </p>
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-[#0d131d] border border-slate-800 rounded-2xl p-4">
           <p className="text-xs text-slate-400">Available Approved Balance</p>
@@ -160,6 +183,9 @@ export function PayoutsTab({ snapshot, onRefresh, onNotify }: PayoutsTabProps) {
           <p className="text-xs text-slate-400">Completed UPI Payouts</p>
           <p className="text-2xl font-bold font-mono text-cyan-300 mt-1.5">
             ₹{metrics.completedPaymentsInr.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+          </p>
+          <p className="text-[11px] font-mono text-slate-500 mt-1">
+            Live bank: ₹{liveSettledInr.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
           </p>
         </div>
       </div>
@@ -349,7 +375,9 @@ export function PayoutsTab({ snapshot, onRefresh, onNotify }: PayoutsTabProps) {
                           : "bg-amber-500/20 text-amber-300"
                       }`}
                     >
-                      {tx.provider_mode}
+                      {tx.provider_mode === "live"
+                        ? "live bank"
+                        : "sandbox (simulated)"}
                     </span>
                     <span
                       className={`px-2 py-0.5 rounded text-[11px] font-medium ${

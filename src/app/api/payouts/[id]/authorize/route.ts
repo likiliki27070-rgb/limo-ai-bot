@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { metric } from "@vercel/functions";
+import { maskUpiVpa } from "@/lib/security/mask";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { appendAuditLog, ensureWorkspaceInitialized } from "@/lib/workspace/bootstrap";
 import {
@@ -96,7 +97,7 @@ export async function POST(
   ) {
     return NextResponse.json(
       {
-        error: `UPI confirmation mismatch. Please confirm exact destination VPA (${tx.upi_vpa}).`,
+        error: `UPI confirmation mismatch. Please confirm exact destination VPA (${maskUpiVpa(tx.upi_vpa)}).`,
       },
       { status: 400 }
     );
