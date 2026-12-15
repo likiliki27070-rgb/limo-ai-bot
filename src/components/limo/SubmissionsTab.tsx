@@ -1,11 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import type { DashboardSnapshot } from "@/types/limo";
+import type { DashboardSnapshot, VaultCredentialSummary } from "@/types/limo";
+import { detectSponsorPayoutProfile } from "@/lib/integrations/sponsor";
 import {
+  AlertCircle,
   CheckCircle2,
   ExternalLink,
+  KeyRound,
   Loader2,
+  RefreshCw,
   Send,
   ShieldCheck,
   XCircle,
@@ -13,18 +17,28 @@ import {
 
 interface SubmissionsTabProps {
   submissions: DashboardSnapshot["submissions"];
+  vaultCredentials?: VaultCredentialSummary[];
   emergencyStop: boolean;
   onRefresh: () => Promise<void>;
   onNotify: (msg: string, tone?: "ok" | "err") => void;
+  onSyncReceipts?: () => Promise<void>;
+  onOpenSettings?: () => void;
 }
 
 export function SubmissionsTab({
   submissions,
+  vaultCredentials = [],
   emergencyStop,
   onRefresh,
   onNotify,
+  onSyncReceipts,
+  onOpenSettings,
 }: SubmissionsTabProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const hasActiveGithubPat = vaultCredentials.some(
+    (c) => c.provider_slug === "github" && c.status === "active"
+  );
   const [confirmModalSubId, setConfirmModalSubId] = useState<string | null>(null);
   const [officialRef, setOfficialRef] = useState("");
   const [grossAmount, setGrossAmount] = useState("100");
@@ -88,8 +102,77 @@ export function SubmissionsTab({
     }
   }
 
+  async function handleSyncClick() {
+    if (!onSyncReceipts) return;
+    setSyncing(true);
+    try {
+      await onSyncReceipts();
+    } finally {
+      setSyncing(false);
+    }
+  }
+
   return (
     <div className="space-y-4">
+      <div className="bg-[#0d131d] border border-slate-800 rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex items-start gap-2.5 text-xs">
+          {hasActiveGithubPat ? (
+            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+          ) : (
+            <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+          )}
+          <div>
+            <p className="font-semibold text-white">
+              Direct Sponsor PR Pipeline (Option A — No RazorpayX Merchant Needed)
+            </p>
+            <p className="text-slate-400 mt-0.5">
+              {hasActiveGithubPat
+                ? "GitHub PAT is active in Vault. Approve verified Draft PRs, sync merge status after review, and collect payouts directly on the sponsor platform."
+                : "Connect a classic GitHub PAT (public_repo scope) in Vault & Audit to open Draft PRs automatically for GitHub / Algora / Opire bounties."}
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!hasActiveGithubPat && (
+            <>
+              <a
+                href="https://github.com/settings/tokens/new?scopes=public_repo&description=LIMO-Platform"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-emerald-300 font-medium"
+              >
+                Create PAT <ExternalLink className="w-3 h-3" />
+              </a>
+              {onOpenSettings && (
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-xs font-medium text-amber-200 cursor-pointer"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  Save in Vault
+                </button>
+              )}
+            </>
+          )}
+          {onSyncReceipts && (
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={handleSyncClick}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-xs font-medium text-cyan-200 disabled:opacity-40 cursor-pointer"
+            >
+              {syncing ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="w-3.5 h-3.5" />
+              )}
+              Sync PR &amp; Bounty Status
+            </button>
+          )}
+        </div>
+      </div>
+
       {submissions.length === 0 ? (
         <div className="bg-[#0d131d] border border-slate-800 rounded-2xl p-10 text-center text-sm text-slate-400">
           No verified submissions ready yet. Solve &amp; pass tests on a task first — unverified solutions are never queued for submission.
@@ -97,6 +180,16 @@ export function SubmissionsTab({
       ) : (
         submissions.map((sub) => {
           const isBusy = busyId === sub.id;
+          const sponsor = detectSponsorPayoutProfile({
+            platformSlug: sub.platform_slug,
+            title: sub.opportunity?.title,
+            body: sub.opportunity?.problem_statement,
+            tags: sub.opportunity?.tags,
+            externalUrl: sub.opportunity?.external_url,
+            submissionRules:
+              (sub.opportunity?.submission_rules as Record<string, unknown> | null) ??
+              null,
+          });
           return (
             <div
               key={sub.id}
@@ -148,7 +241,19 @@ export function SubmissionsTab({
                       Official Receipt <ExternalLink className="w-3 h-3" />
                     </a>
                   )}
+                  <a
+                    href={sponsor.payoutSetupUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-emerald-400 hover:text-emerald-300"
+                  >
+                    Sponsor: {sponsor.sponsorPlatform} ({sponsor.payoutRail}){" "}
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
                 </div>
+                <p className="text-[11px] text-slate-500">
+                  {sponsor.claimInstruction}
+                </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">

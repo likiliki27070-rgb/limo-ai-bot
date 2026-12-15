@@ -16,6 +16,8 @@ import {
   Wallet,
 } from "lucide-react";
 import { maskTransactionId, maskUpiVpa } from "@/lib/security/mask";
+import { detectSponsorPayoutProfile } from "@/lib/integrations/sponsor";
+import { ExternalLink } from "lucide-react";
 
 interface PayoutsTabProps {
   snapshot: DashboardSnapshot;
@@ -43,6 +45,9 @@ export function PayoutsTab({ snapshot, onRefresh, onNotify }: PayoutsTabProps) {
   const [newBeneficiary, setNewBeneficiary] = useState(workspace.display_name);
   const [confirmVpaByTx, setConfirmVpaByTx] = useState<Record<string, string>>({});
   const [showSensitiveIds, setShowSensitiveIds] = useState(false);
+  const [settlingRewardId, setSettlingRewardId] = useState<string | null>(null);
+  const [sponsorReceiptRef, setSponsorReceiptRef] = useState("");
+  const [sponsorRail, setSponsorRail] = useState("Stripe Connect / Bank");
   const [busy, setBusy] = useState<string | null>(null);
 
   async function initiatePayout(e: React.FormEvent) {
@@ -142,19 +147,61 @@ export function PayoutsTab({ snapshot, onRefresh, onNotify }: PayoutsTabProps) {
     }
   }
 
+  async function settleRewardDirect(e: React.FormEvent) {
+    e.preventDefault();
+    if (!settlingRewardId) return;
+    setBusy(`settle-${settlingRewardId}`);
+    try {
+      const res = await fetch(`/api/rewards/${settlingRewardId}/settle-sponsor`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sponsor_receipt_ref: sponsorReceiptRef,
+          payout_rail: sponsorRail,
+        }),
+      });
+      const json = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        onNotify(json.error || "Failed to record sponsor settlement", "err");
+        return;
+      }
+      setSettlingRewardId(null);
+      setSponsorReceiptRef("");
+      await onRefresh();
+      onNotify(
+        "Direct sponsor payout settled! Available unclaimed balance updated.",
+        "ok"
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Settlement error", "err");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <div className="space-y-6">
+      <div className="rounded-2xl bg-emerald-500/10 border border-emerald-500/25 px-4 py-3 text-xs text-emerald-100 flex items-start gap-2.5">
+        <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+        <div>
+          <p className="font-semibold text-white">
+            Option A Active: Direct Sponsor Bounty Payouts (No RazorpayX Merchant Required)
+          </p>
+          <p className="text-emerald-200/90 mt-0.5">
+            For GitHub, Algora, Opire, and HackerOne bounties, the sponsor pays your bank/Stripe/Wise account directly after your PR or report is accepted. Track your sponsor payout links and mark settlements below.
+          </p>
+        </div>
+      </div>
+
       {!hasLiveRazorpayX && (
         <div className="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 text-xs text-amber-200 flex items-start gap-2.5">
           <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
           <div>
             <p className="font-semibold text-amber-100">
-              Sandbox Simulation Mode (No Real Bank Transfer)
+              RazorpayX Optional Merchant Rail: Sandbox Simulation Mode
             </p>
             <p className="text-amber-200/90 mt-0.5">
-              Live RazorpayX business payout credentials (<code>rzp_live_...</code> Key ID, Key Secret &amp; funded Source Account #) are not configured in{" "}
-              <strong>Settings → Credential Vault</strong>. Payouts processed here execute as simulated{" "}
-              <code>sandbox</code> records only and will not credit real INR to your UPI bank account until live funded RazorpayX keys are connected (or a bounty sponsor pays your merged PR/report directly).
+              Live RazorpayX business credentials (<code>rzp_live_...</code>) are not configured, so the RazorpayX withdrawal widget below runs in simulated <code>sandbox</code> mode. For real money without RazorpayX, use Option A (Direct Sponsor Payouts) in the rewards section below.
             </p>
           </div>
         </div>
@@ -180,12 +227,12 @@ export function PayoutsTab({ snapshot, onRefresh, onNotify }: PayoutsTabProps) {
           </p>
         </div>
         <div className="bg-[#0d131d] border border-slate-800 rounded-2xl p-4">
-          <p className="text-xs text-slate-400">Completed UPI Payouts</p>
+          <p className="text-xs text-slate-400">Real Settled (Sponsor + Live)</p>
           <p className="text-2xl font-bold font-mono text-cyan-300 mt-1.5">
-            ₹{metrics.completedPaymentsInr.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+            ₹{(metrics.sponsorSettledInr + liveSettledInr).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
           </p>
           <p className="text-[11px] font-mono text-slate-500 mt-1">
-            Live bank: ₹{liveSettledInr.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+            Sponsor: ₹{metrics.sponsorSettledInr.toLocaleString("en-IN", { minimumFractionDigits: 2 })} · Sandbox: ₹{metrics.sandboxSimulatedInr.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
           </p>
         </div>
       </div>
@@ -447,48 +494,177 @@ export function PayoutsTab({ snapshot, onRefresh, onNotify }: PayoutsTabProps) {
       </div>
 
       <div className="bg-[#0d131d] border border-slate-800 rounded-2xl p-5 space-y-3">
-        <h3 className="text-sm font-semibold text-white">
-          Official Confirmed Rewards Ledger
-        </h3>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-white">
+              Direct Sponsor Bounty Collection &amp; Rewards Ledger (Option A)
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Collect rewards straight from the sponsor platform (Algora, Opire, HackerOne, GitHub) into your linked Stripe / Wise / Bank account, then mark settled with your real payout receipt.
+            </p>
+          </div>
+        </div>
         {rewards.length === 0 ? (
           <p className="text-xs text-slate-500 py-4">
-            No confirmed rewards recorded yet. Rewards appear automatically when PRs/bounties are officially confirmed.
+            No confirmed rewards recorded yet. Merge a PR or record an official sponsor confirmation in Submissions.
           </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-800 text-slate-400">
-                  <th className="pb-2">Platform</th>
+                  <th className="pb-2">Platform &amp; Sponsor Rail</th>
                   <th className="pb-2">Official Reference</th>
                   <th className="pb-2">Status</th>
                   <th className="pb-2 text-right">Gross</th>
                   <th className="pb-2 text-right">INR Equivalent</th>
+                  <th className="pb-2 text-right">Sponsor Collection</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
-                {rewards.map((rew) => (
-                  <tr key={rew.id}>
-                    <td className="py-2.5 font-mono text-cyan-300">
-                      {rew.platform_slug}
-                    </td>
-                    <td className="py-2.5 font-mono text-slate-300">
-                      {rew.official_reference || "Pending"}
-                    </td>
-                    <td className="py-2.5 text-emerald-300">{rew.status}</td>
-                    <td className="py-2.5 text-right font-mono text-slate-200">
-                      {rew.currency} {Number(rew.gross_amount).toLocaleString()}
-                    </td>
-                    <td className="py-2.5 text-right font-mono font-semibold text-white">
-                      ₹{Number(rew.inr_equivalent).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-                    </td>
-                  </tr>
-                ))}
+                {rewards.map((rew) => {
+                  const opp = snapshot.opportunities.find(
+                    (o) => o.id === rew.opportunity_id
+                  );
+                  const sponsor = detectSponsorPayoutProfile({
+                    platformSlug: rew.platform_slug,
+                    title: opp?.title,
+                    body: opp?.problem_statement,
+                    tags: opp?.tags,
+                    externalUrl: opp?.external_url || rew.official_reference,
+                    submissionRules:
+                      (opp?.submission_rules as Record<string, unknown> | null) ??
+                      null,
+                  });
+                  const conf =
+                    (rew.confirmation_payload as Record<string, unknown> | null) ??
+                    {};
+                  const settledViaSponsor = conf.settled_via === "sponsor_direct";
+                  return (
+                    <tr key={rew.id}>
+                      <td className="py-2.5 pr-3">
+                        <span className="font-mono text-cyan-300">
+                          {rew.platform_slug}
+                        </span>
+                        <p className="text-[11px] text-slate-400">
+                          {sponsor.sponsorPlatform} · {sponsor.payoutRail}
+                        </p>
+                      </td>
+                      <td className="py-2.5 font-mono text-slate-300 pr-3 max-w-xs truncate">
+                        {rew.official_reference || "Pending"}
+                        {typeof conf.sponsor_receipt_ref === "string" && (
+                          <p className="text-[11px] text-emerald-300">
+                            Settled Ref:{" "}
+                            {showSensitiveIds
+                              ? conf.sponsor_receipt_ref
+                              : maskTransactionId(conf.sponsor_receipt_ref)}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-2.5 pr-3">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[11px] font-medium ${
+                            rew.status === "paid"
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : "bg-cyan-500/15 text-cyan-300"
+                          }`}
+                        >
+                          {settledViaSponsor ? "paid (sponsor direct)" : rew.status}
+                        </span>
+                      </td>
+                      <td className="py-2.5 text-right font-mono text-slate-200 pr-3">
+                        {rew.currency} {Number(rew.gross_amount).toLocaleString()}
+                      </td>
+                      <td className="py-2.5 text-right font-mono font-semibold text-white pr-3">
+                        ₹{Number(rew.inr_equivalent).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                      </td>
+                      <td className="py-2.5 text-right space-x-2 whitespace-nowrap">
+                        <a
+                          href={sponsor.payoutSetupUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 text-[11px]"
+                        >
+                          Open Portal <ExternalLink className="w-3 h-3" />
+                        </a>
+                        {rew.status !== "paid" && rew.status !== "rejected" && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSettlingRewardId(rew.id);
+                              setSponsorRail(sponsor.payoutRail);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-[11px] cursor-pointer"
+                          >
+                            Mark Settled
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
       </div>
+
+      {settlingRewardId && (
+        <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
+          <form
+            onSubmit={settleRewardDirect}
+            className="w-full max-w-md bg-[#0d131d] border border-slate-700 rounded-2xl p-6 space-y-4 shadow-2xl"
+          >
+            <h3 className="text-base font-semibold text-white">
+              Record Direct Sponsor Payout Settlement
+            </h3>
+            <p className="text-xs text-slate-400">
+              Enter the payout receipt or transfer reference after the sponsor platform pays your linked Stripe, Wise, or bank account.
+            </p>
+            <div>
+              <label className="block text-xs text-slate-300 mb-1">
+                Sponsor Payout Rail
+              </label>
+              <input
+                type="text"
+                required
+                value={sponsorRail}
+                onChange={(e) => setSponsorRail(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-[#070a0f] border border-slate-700 text-sm text-white focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-slate-300 mb-1">
+                Sponsor Transfer / Bank Receipt Reference
+              </label>
+              <input
+                type="text"
+                required
+                value={sponsorReceiptRef}
+                onChange={(e) => setSponsorReceiptRef(e.target.value)}
+                placeholder="e.g. po_1Q... or WISE-98421 or bank ref"
+                className="w-full px-3 py-2 rounded-xl bg-[#070a0f] border border-slate-700 text-sm font-mono text-white focus:outline-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setSettlingRewardId(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 text-xs text-slate-300 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy !== null}
+                className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 text-xs font-semibold cursor-pointer"
+              >
+                Confirm Sponsor Settlement
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

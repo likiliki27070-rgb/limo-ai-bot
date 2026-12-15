@@ -65,9 +65,9 @@ export function OverviewTab({ snapshot, onNavigate }: OverviewTabProps) {
       target: "payouts" as const,
     },
     {
-      label: "Completed UPI Payouts",
-      value: `₹${metrics.completedPaymentsInr.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`,
-      sub: "Protected settlement ledger",
+      label: "Real Payouts Settled",
+      value: `₹${(metrics.sponsorSettledInr + metrics.liveBankSettledInr).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`,
+      sub: `Sponsor ₹${metrics.sponsorSettledInr.toFixed(0)} · Sandbox ₹${metrics.sandboxSimulatedInr.toFixed(0)}`,
       icon: IndianRupee,
       tone: "text-cyan-300 bg-cyan-500/10 border-cyan-500/20",
       target: "payouts" as const,

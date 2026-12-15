@@ -356,9 +356,12 @@ export function LimoConsole({ initialSnapshot, userEmail }: LimoConsoleProps) {
         {tab === "submissions" && (
           <SubmissionsTab
             submissions={snapshot.submissions}
+            vaultCredentials={snapshot.vaultCredentials}
             emergencyStop={snapshot.workspace.emergency_stop}
             onRefresh={refreshSnapshot}
             onNotify={notify}
+            onSyncReceipts={handleSyncReceipts}
+            onOpenSettings={() => setTab("settings")}
           />
         )}
         {tab === "payouts" && (

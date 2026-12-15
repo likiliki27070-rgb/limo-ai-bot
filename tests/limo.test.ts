@@ -30,6 +30,7 @@ import {
   maskUpiVpa,
   redactUpiAndTxIds,
 } from "../src/lib/security/mask";
+import { detectSponsorPayoutProfile } from "../src/lib/integrations/sponsor";
 
 test("Vault AES-256-GCM encrypts, decrypts, and isolates per user", () => {
   const userA = "11111111-1111-1111-1111-111111111111";
@@ -244,4 +245,27 @@ test("UI masking helpers hide UPI VPA and transaction IDs cleanly", () => {
   assert.equal(redacted.includes("likithanr640-1@oksbi"), false);
   assert.equal(redacted.includes("pout_ABC12345"), false);
   assert.equal(redacted.includes("SBXUTR9988"), false);
+});
+
+test("Sponsor payout profile detects Algora, Opire, Polar, and HackerOne rails cleanly", () => {
+  const opire = detectSponsorPayoutProfile({
+    platformSlug: "github_bounties",
+    title: "[BOUNTY $100] HOOK: Pre-tool-use hook",
+    body: "Powered by Opire (https://opire.dev)",
+  });
+  assert.equal(opire.sponsorPlatform, "Opire");
+  assert.equal(opire.payoutSetupUrl, "https://app.opire.dev");
+
+  const algora = detectSponsorPayoutProfile({
+    platformSlug: "algora",
+    title: "Fix bug",
+  });
+  assert.equal(algora.sponsorPlatform, "Algora");
+  assert.equal(algora.payoutSetupUrl, "https://console.algora.io/earnings");
+
+  const h1 = detectSponsorPayoutProfile({
+    platformSlug: "hackerone",
+    title: "Report vuln",
+  });
+  assert.equal(h1.sponsorPlatform, "HackerOne");
 });

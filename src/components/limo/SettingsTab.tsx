@@ -254,6 +254,21 @@ export function SettingsTab({ snapshot, onRefresh, onNotify }: SettingsTabProps)
               placeholder="Paste token or secret (encrypted before DB write)"
               className="w-full px-3 py-2 rounded-xl bg-[#070a0f] border border-slate-700 text-xs font-mono text-white focus:outline-none"
             />
+            {providerSlug === "github" && (
+              <p className="text-[11px] text-slate-400 mt-1.5">
+                Create a classic GitHub PAT with{" "}
+                <code className="text-cyan-300">public_repo</code> scope at{" "}
+                <a
+                  href="https://github.com/settings/tokens/new?scopes=public_repo&description=LIMO-Platform"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-emerald-400 underline"
+                >
+                  github.com/settings/tokens
+                </a>{" "}
+                to fork repos and submit Draft PRs for paid bounties.
+              </p>
+            )}
             {providerSlug === "google_ai" && (
               <p className="text-[11px] text-slate-400 mt-1.5">
                 Get a free Gemini API key from{" "}

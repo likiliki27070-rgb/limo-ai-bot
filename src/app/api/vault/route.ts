@@ -41,6 +41,20 @@ async function verifyProviderCredential(
       if (!res.ok) {
         return { verified: false, details: `GitHub returned HTTP ${res.status}` };
       }
+      const oauthScopes = res.headers.get("x-oauth-scopes");
+      if (oauthScopes !== null) {
+        const scopes = oauthScopes
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        if (!scopes.includes("repo") && !scopes.includes("public_repo")) {
+          return {
+            verified: false,
+            details:
+              "GitHub PAT authenticated, but lacks required 'public_repo' (or 'repo') scope to fork and open PRs.",
+          };
+        }
+      }
       const userJson = (await res.json()) as { login?: string };
       return {
         verified: true,

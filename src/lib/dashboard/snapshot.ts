@@ -150,6 +150,22 @@ export async function loadDashboardSnapshot(
     0
   );
 
+  const sponsorSettledInr = confirmedRewards
+    .filter((r) => {
+      if (r.status !== "paid") return false;
+      const payload = (r.confirmation_payload ?? {}) as Record<string, unknown>;
+      return payload.settled_via === "sponsor_direct";
+    })
+    .reduce((acc, r) => acc + Number(r.inr_equivalent), 0);
+
+  const liveBankSettledInr = payoutTransactions
+    .filter((tx) => tx.status === "processed" && tx.provider_mode === "live")
+    .reduce((acc, tx) => acc + Number(tx.amount_inr), 0);
+
+  const sandboxSimulatedInr = payoutTransactions
+    .filter((tx) => tx.status === "processed" && tx.provider_mode === "sandbox")
+    .reduce((acc, tx) => acc + Number(tx.amount_inr), 0);
+
   const completedPaymentsInr = payoutTransactions
     .filter((tx) => tx.status === "processed")
     .reduce((acc, tx) => acc + Number(tx.amount_inr), 0);
@@ -165,7 +181,14 @@ export async function loadDashboardSnapshot(
 
   const availableBalanceInr = Math.max(
     0,
-    Number((confirmedRewardsInr - completedPaymentsInr - pendingPaymentsInr).toFixed(2))
+    Number(
+      (
+        confirmedRewardsInr -
+        completedPaymentsInr -
+        pendingPaymentsInr -
+        sponsorSettledInr
+      ).toFixed(2)
+    )
   );
 
   const metrics = {
@@ -192,6 +215,9 @@ export async function loadDashboardSnapshot(
     availableBalanceInr,
     pendingPaymentsInr: Number(pendingPaymentsInr.toFixed(2)),
     completedPaymentsInr: Number(completedPaymentsInr.toFixed(2)),
+    sponsorSettledInr: Number(sponsorSettledInr.toFixed(2)),
+    liveBankSettledInr: Number(liveBankSettledInr.toFixed(2)),
+    sandboxSimulatedInr: Number(sandboxSimulatedInr.toFixed(2)),
   };
 
   const platformPerformance: PlatformPerformanceMetric[] = platforms.map((p) => {

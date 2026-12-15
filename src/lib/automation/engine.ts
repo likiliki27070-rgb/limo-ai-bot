@@ -379,9 +379,14 @@ export async function syncSubmissionsAndPayoutsForUser(params: {
               inr_equivalent: inrAmount,
               status: "confirmed",
               official_reference:
+                prStatus.detectedRewardUrl ||
                 sub.confirmation_receipt_url ||
                 `${sub.target_repository}#${prNumber}`,
-              confirmation_payload: prStatus.raw as unknown as Json,
+              confirmation_payload: {
+                ...prStatus.raw,
+                payout_channel: "sponsor_direct",
+                detected_reward_url: prStatus.detectedRewardUrl,
+              } as unknown as Json,
               confirmed_at: new Date().toISOString(),
             },
             { onConflict: "submission_id" }

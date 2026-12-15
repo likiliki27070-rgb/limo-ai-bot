@@ -2,6 +2,7 @@ import {
   inferCategoryAndDifficulty,
   type DiscoveredOpportunityInput,
 } from "./types";
+import { detectSponsorPayoutProfile } from "./sponsor";
 import type { SolutionFileArtifact } from "@/types/limo";
 
 interface GitHubSearchIssue {
@@ -105,6 +106,13 @@ export async function discoverGitHubOpportunities(options: {
     const { amount, currency } = extractBountyAmount(issue.title, body, labels);
     const { category, difficulty, estimatedMinutes } =
       inferCategoryAndDifficulty(issue.title, body, labels);
+    const sponsor = detectSponsorPayoutProfile({
+      platformSlug: options.mode,
+      title: issue.title,
+      body,
+      tags: labels,
+      externalUrl: issue.html_url,
+    });
 
     const alreadyAssigned = issue.assignee !== null;
     const isEligible = !issue.locked && issue.state === "open" && !alreadyAssigned;
@@ -141,6 +149,9 @@ export async function discoverGitHubOpportunities(options: {
         requires_human_approval: true,
         requires_passing_tests: true,
         labels,
+        sponsor_platform: sponsor.sponsorPlatform,
+        sponsor_payout_rail: sponsor.payoutRail,
+        sponsor_dashboard_url: sponsor.payoutSetupUrl,
       },
       tags: [repoFullName, ...labels].filter(Boolean).slice(0, 8),
       raw_payload: {
@@ -184,13 +195,25 @@ export async function submitGitHubPullRequest(params: {
     "X-GitHub-Api-Version": "2022-11-28",
   };
 
-  // 1. Identify authenticated GitHub user
+  // 1. Identify authenticated GitHub user & validate classic PAT scope
   const meRes = await fetch("https://api.github.com/user", {
     headers,
     signal: AbortSignal.timeout(10000),
   });
   if (!meRes.ok) {
     throw new Error(`GitHub authentication check failed (${meRes.status}).`);
+  }
+  const oauthScopes = meRes.headers.get("x-oauth-scopes");
+  if (oauthScopes !== null) {
+    const scopeList = oauthScopes
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!scopeList.includes("repo") && !scopeList.includes("public_repo")) {
+      throw new Error(
+        "GitHub token is missing `public_repo` (or `repo`) scope required to fork repositories and open PRs."
+      );
+    }
   }
   const me = (await meRes.json()) as { login: string };
 
@@ -231,14 +254,21 @@ export async function submitGitHubPullRequest(params: {
     targetOwner = forkData.owner.login;
   }
 
-  // 4. Resolve base commit SHA
-  const refRes = await fetch(
-    `https://api.github.com/repos/${targetOwner}/${repo}/git/ref/heads/${baseBranch}`,
-    { headers, signal: AbortSignal.timeout(10000) }
-  );
-  if (!refRes.ok) {
+  // 4. Resolve base commit SHA (retry briefly if GitHub is still provisioning a fresh fork)
+  let refRes: Response | null = null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    refRes = await fetch(
+      `https://api.github.com/repos/${targetOwner}/${repo}/git/ref/heads/${baseBranch}`,
+      { headers, signal: AbortSignal.timeout(10000) }
+    );
+    if (refRes.ok) break;
+    if (attempt < 3) {
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
+  if (!refRes || !refRes.ok) {
     throw new Error(
-      `Fork branch ${targetOwner}/${repo}:${baseBranch} not ready yet (${refRes.status}). Retry in a few seconds.`
+      `Fork branch ${targetOwner}/${repo}:${baseBranch} not ready yet (${refRes?.status ?? "timeout"}). Retry in a few seconds.`
     );
   }
   const refData = (await refRes.json()) as { object: { sha: string } };
@@ -261,10 +291,22 @@ export async function submitGitHubPullRequest(params: {
     throw new Error(`Failed to create PR branch: ${errText.slice(0, 200)}`);
   }
 
-  // 5. Commit verified solution artifacts under .limo-solutions/ or target paths
+  // 5. Commit verified solution artifacts (passing existing sha if updating an existing path)
   for (const file of params.files.slice(0, 5)) {
     const safePath = file.path.replace(/^\/+/, "");
-    await fetch(
+    let existingSha: string | undefined;
+    const checkRes = await fetch(
+      `https://api.github.com/repos/${targetOwner}/${repo}/contents/${safePath}?ref=${encodeURIComponent(
+        branchName
+      )}`,
+      { headers, signal: AbortSignal.timeout(8000) }
+    );
+    if (checkRes.ok) {
+      const existing = (await checkRes.json()) as { sha?: string };
+      if (existing.sha) existingSha = existing.sha;
+    }
+
+    const putRes = await fetch(
       `https://api.github.com/repos/${targetOwner}/${repo}/contents/${safePath}`,
       {
         method: "PUT",
@@ -273,10 +315,17 @@ export async function submitGitHubPullRequest(params: {
           message: `chore(limo): verified solution for #${params.issueNumber}`,
           content: Buffer.from(file.content, "utf8").toString("base64"),
           branch: branchName,
+          ...(existingSha ? { sha: existingSha } : {}),
         }),
         signal: AbortSignal.timeout(10000),
       }
     );
+    if (!putRes.ok) {
+      const errText = await putRes.text();
+      throw new Error(
+        `Failed committing ${safePath} to PR branch (${putRes.status}): ${errText.slice(0, 180)}`
+      );
+    }
   }
 
   // 6. Open Draft Pull Request for maintainer review
@@ -337,7 +386,12 @@ export async function syncGitHubPullRequestStatus(params: {
   token?: string | null;
   repository: string;
   prNumber: number;
-}): Promise<{ status: "submitted" | "accepted" | "rejected"; merged: boolean; raw: Record<string, unknown> }> {
+}): Promise<{
+  status: "submitted" | "accepted" | "rejected";
+  merged: boolean;
+  detectedRewardUrl: string | null;
+  raw: Record<string, unknown>;
+}> {
   const headers: Record<string, string> = {
     Accept: "application/vnd.github+json",
     "User-Agent": "LIMO-Platform/1.0",
@@ -360,13 +414,46 @@ export async function syncGitHubPullRequestStatus(params: {
     merged: boolean;
     merged_at: string | null;
     closed_at: string | null;
+    html_url?: string;
   };
 
+  let detectedRewardUrl: string | null = null;
   if (pr.merged) {
-    return { status: "accepted", merged: true, raw: pr };
+    const commentsRes = await fetch(
+      `https://api.github.com/repos/${params.repository}/issues/${params.prNumber}/comments?per_page=20`,
+      { headers, signal: AbortSignal.timeout(8000), cache: "no-store" }
+    ).catch(() => null);
+    if (commentsRes?.ok) {
+      const comments = (await commentsRes.json()) as Array<{ body?: string }>;
+      for (const c of comments) {
+        const match = c.body?.match(
+          /https:\/\/(?:console\.)?(?:algora\.io|app\.opire\.dev|opire\.dev|polar\.sh)\/[^\s)>"]+/i
+        );
+        if (match) {
+          detectedRewardUrl = match[0];
+          break;
+        }
+      }
+    }
+    return {
+      status: "accepted",
+      merged: true,
+      detectedRewardUrl: detectedRewardUrl || pr.html_url || null,
+      raw: pr,
+    };
   }
   if (pr.state === "closed" && !pr.merged) {
-    return { status: "rejected", merged: false, raw: pr };
+    return {
+      status: "rejected",
+      merged: false,
+      detectedRewardUrl: null,
+      raw: pr,
+    };
   }
-  return { status: "submitted", merged: false, raw: pr };
+  return {
+    status: "submitted",
+    merged: false,
+    detectedRewardUrl: null,
+    raw: pr,
+  };
 }

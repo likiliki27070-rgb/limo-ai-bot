@@ -68,6 +68,9 @@ export interface DashboardMetrics {
   availableBalanceInr: number;
   pendingPaymentsInr: number;
   completedPaymentsInr: number;
+  sponsorSettledInr: number;
+  liveBankSettledInr: number;
+  sandboxSimulatedInr: number;
 }
 
 export interface DashboardSnapshot {
