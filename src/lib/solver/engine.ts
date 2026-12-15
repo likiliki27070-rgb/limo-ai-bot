@@ -47,16 +47,33 @@ export interface LanguageModelCandidate {
   modelLabel: string;
 }
 
+const GOOGLE_PREFERRED_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.5-flash",
+  "gemini-3.6-flash",
+  "gemini-3.7-flash",
+  "gemini-3.8-flash",
+  "gemini-3-flash-preview",
+  "gemini-2.5-flash",
+] as const;
+
 export function mapGoogleModelId(preferredModel: string): string {
   const clean = preferredModel.trim();
   if (clean.startsWith("google/")) {
     const bare = clean.slice("google/".length);
-    if (bare === "gemini-3-flash") {
-      return "gemini-2.5-flash";
+    if (
+      bare === "gemini-3-flash" ||
+      bare === "gemini-2.5-flash" ||
+      bare === "gemini-2.0-flash"
+    ) {
+      return "gemini-3.5-flash-lite";
+    }
+    if (bare === "gemini-2.5-pro") {
+      return "gemini-3.5-flash";
     }
     return bare;
   }
-  return "gemini-2.5-flash";
+  return "gemini-3.5-flash-lite";
 }
 
 export function mapOpenAIModelId(preferredModel: string): string {
@@ -67,24 +84,89 @@ export function mapOpenAIModelId(preferredModel: string): string {
   return "gpt-4.1-mini";
 }
 
+export function selectGoogleCandidateModelIds(
+  preferredModel: string,
+  discoveredModels?: string[] | null
+): string[] {
+  const primary = mapGoogleModelId(preferredModel);
+  const available =
+    discoveredModels && discoveredModels.length > 0
+      ? new Set(discoveredModels)
+      : null;
+
+  const ordered = Array.from(
+    new Set<string>([
+      primary,
+      ...GOOGLE_PREFERRED_MODELS,
+      ...(discoveredModels ?? []),
+    ])
+  );
+
+  if (!available) {
+    return Array.from(
+      new Set<string>([primary, "gemini-3.5-flash-lite", "gemini-3.5-flash"])
+    );
+  }
+
+  const matched = ordered.filter((id) => available.has(id));
+  return matched.length > 0 ? matched.slice(0, 3) : [primary];
+}
+
+async function discoverActiveGoogleModels(
+  apiKey: string
+): Promise<string[] | null> {
+  try {
+    const res = await fetch(
+      "https://generativelanguage.googleapis.com/v1beta/models?pageSize=50",
+      {
+        headers: { "x-goog-api-key": apiKey },
+        signal: AbortSignal.timeout(4000),
+      }
+    );
+    if (!res.ok) return null;
+    const payload = (await res.json()) as {
+      models?: Array<{
+        name?: string;
+        supportedGenerationMethods?: string[];
+      }>;
+    };
+    const ids = (payload.models ?? [])
+      .filter(
+        (m) =>
+          typeof m.name === "string" &&
+          m.name.startsWith("models/gemini-") &&
+          (m.supportedGenerationMethods ?? []).includes("generateContent")
+      )
+      .map((m) => (m.name as string).slice("models/".length));
+    return ids.length > 0 ? ids : null;
+  } catch {
+    return null;
+  }
+}
+
 export function buildModelCandidatesFromSecrets(params: {
   preferredModel: string;
   googleKey?: string | null;
   openaiKey?: string | null;
   gatewayKey?: string | null;
+  discoveredGoogleModels?: string[] | null;
   includeOidcFallback?: boolean;
 }): LanguageModelCandidate[] {
-  const preferred = params.preferredModel || "google/gemini-3-flash";
+  const preferred = params.preferredModel || "google/gemini-3.5-flash-lite";
   const candidates: LanguageModelCandidate[] = [];
 
   if (params.googleKey) {
-    const googleId = mapGoogleModelId(preferred);
     const google = createGoogleGenerativeAI({ apiKey: params.googleKey });
-    candidates.push({
-      provider: "google_ai",
-      model: google(googleId),
-      modelLabel: `google/${googleId}`,
-    });
+    for (const googleId of selectGoogleCandidateModelIds(
+      preferred,
+      params.discoveredGoogleModels
+    )) {
+      candidates.push({
+        provider: "google_ai",
+        model: google(googleId),
+        modelLabel: `google/${googleId}`,
+      });
+    }
   }
 
   if (params.openaiKey) {
@@ -129,16 +211,29 @@ async function resolveLanguageModelCandidates(
     getDecryptedVaultSecret(supabase, userId, "ai_gateway"),
   ]);
 
+  const googleKey =
+    googleCred?.secret ||
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
+    process.env.GEMINI_API_KEY;
+  const discoveredGoogleModels = googleKey
+    ? await discoverActiveGoogleModels(googleKey)
+    : null;
+
   return buildModelCandidatesFromSecrets({
     preferredModel,
-    googleKey:
-      googleCred?.secret ||
-      process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
-      process.env.GEMINI_API_KEY,
+    googleKey,
     openaiKey: openaiCred?.secret || process.env.OPENAI_API_KEY,
     gatewayKey: gatewayCred?.secret || process.env.AI_GATEWAY_API_KEY,
+    discoveredGoogleModels,
     includeOidcFallback: true,
   });
+}
+
+function requiresAuthorizedScopeCheck(opportunity: OpportunityRow): boolean {
+  const rules = (opportunity.submission_rules ?? {}) as Record<string, unknown>;
+  return (
+    opportunity.platform_slug === "hackerone" || Boolean(rules.authorized_scope)
+  );
 }
 
 async function generateStructuredWithFailover<T>(params: {
@@ -192,7 +287,7 @@ export async function analyzeOpportunityRequirements(params: {
     ));
 
   const rulesJson = JSON.stringify(params.opportunity.submission_rules ?? {});
-  const isSecurity = params.opportunity.category === "security_scope";
+  const isLiveSecurityTarget = requiresAuthorizedScopeCheck(params.opportunity);
 
   const { output } = await generateStructuredWithFailover({
     candidates,
@@ -205,9 +300,9 @@ export async function analyzeOpportunityRequirements(params: {
       `Title: ${params.opportunity.title}`,
       `External URL: ${params.opportunity.external_url}`,
       `Submission Rules: ${rulesJson}`,
-      isSecurity
+      isLiveSecurityTarget
         ? "SECURITY RULE: Verify that testing is strictly restricted to explicitly authorized assets in submission_rules.authorized_scope."
-        : "Choose 'javascript' (ESM .mjs with node:test) for Node/web/algorithmic tasks unless Python unittest is clearly required.",
+        : "Choose 'javascript' (ESM .mjs with node:test) for Node/web/hook/documentation/algorithmic tasks whenever JavaScript is permitted so tests verify cleanly in Node.js; set authorizedScopeVerified to true for non-target open-source coding bounties.",
       "",
       "Problem Statement:",
       params.opportunity.problem_statement.slice(0, 8000),
@@ -341,7 +436,7 @@ export async function solveTaskWithVerification(params: {
   }
 
   if (
-    opportunity.category === "security_scope" &&
+    requiresAuthorizedScopeCheck(opportunity) &&
     !requirementsSpec.authorizedScopeVerified
   ) {
     const { data: halted } = await supabase

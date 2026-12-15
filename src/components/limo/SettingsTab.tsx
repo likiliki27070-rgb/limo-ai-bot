@@ -378,11 +378,11 @@ export function SettingsTab({ snapshot, onRefresh, onNotify }: SettingsTabProps)
               onChange={(e) => setAiModel(e.target.value)}
               className="w-full px-3 py-2 rounded-xl bg-[#070a0f] border border-slate-700 text-xs font-mono text-white focus:outline-none"
             >
-              <option value="google/gemini-3-flash">google/gemini-3-flash</option>
-              <option value="google/gemini-2.5-flash">google/gemini-2.5-flash</option>
-              <option value="google/gemini-2.5-pro">google/gemini-2.5-pro</option>
+              <option value="google/gemini-3.5-flash-lite">google/gemini-3.5-flash-lite</option>
+              <option value="google/gemini-3.5-flash">google/gemini-3.5-flash</option>
+              <option value="google/gemini-3.8-flash">google/gemini-3.8-flash</option>
+              <option value="google/gemini-3-flash">google/gemini-3-flash (auto-maps to gemini-3.5-flash-lite)</option>
               <option value="openai/gpt-4.1-mini">openai/gpt-4.1-mini</option>
-              <option value="anthropic/claude-sonnet-5.5">anthropic/claude-sonnet-5.5</option>
               <option value="anthropic/claude-sonnet-4.6">anthropic/claude-sonnet-4.6</option>
             </select>
           </div>

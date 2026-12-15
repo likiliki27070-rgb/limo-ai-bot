@@ -209,8 +209,10 @@ test("Live discovery connectors parse GitHub Bounties & Codeforces APIs", async 
 });
 
 test("AI solver provider routing prioritizes direct Vault keys ahead of Vercel AI Gateway", () => {
-  assert.equal(mapGoogleModelId("google/gemini-3-flash"), "gemini-2.5-flash");
-  assert.equal(mapGoogleModelId("google/gemini-2.5-pro"), "gemini-2.5-pro");
+  assert.equal(mapGoogleModelId("google/gemini-3-flash"), "gemini-3.5-flash-lite");
+  assert.equal(mapGoogleModelId("google/gemini-2.5-flash"), "gemini-3.5-flash-lite");
+  assert.equal(mapGoogleModelId("google/gemini-3.5-flash"), "gemini-3.5-flash");
+  assert.equal(mapGoogleModelId("google/gemini-2.5-pro"), "gemini-3.5-flash");
   assert.equal(mapOpenAIModelId("openai/gpt-4.1-mini"), "gpt-4.1-mini");
   assert.equal(mapOpenAIModelId("google/gemini-3-flash"), "gpt-4.1-mini");
 
@@ -218,13 +220,15 @@ test("AI solver provider routing prioritizes direct Vault keys ahead of Vercel A
     preferredModel: "google/gemini-3-flash",
     googleKey: "AIza_test_direct_google_key",
     openaiKey: "sk-test-direct-openai-key",
+    discoveredGoogleModels: ["gemini-3.5-flash-lite", "gemini-3.5-flash"],
     includeOidcFallback: true,
   });
 
   assert.deepEqual(
     candidates.map((c) => [c.provider, c.modelLabel]),
     [
-      ["google_ai", "google/gemini-2.5-flash"],
+      ["google_ai", "google/gemini-3.5-flash-lite"],
+      ["google_ai", "google/gemini-3.5-flash"],
       ["openai", "openai/gpt-4.1-mini"],
       ["ai_gateway", "google/gemini-3-flash"],
     ]
