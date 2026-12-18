@@ -28,7 +28,12 @@ import {
 import {
   maskTransactionId,
   maskUpiVpa,
+  redactAuditLog,
+  redactPayoutAccount,
+  redactPayoutTransaction,
+  redactReward,
   redactUpiAndTxIds,
+  redactWorkspacePaymentFields,
 } from "../src/lib/security/mask";
 import { detectSponsorPayoutProfile } from "../src/lib/integrations/sponsor";
 
@@ -57,9 +62,9 @@ test("Vault AES-256-GCM encrypts, decrypts, and isolates per user", () => {
   );
 });
 
-test("UPI VPA validation accepts likithanr640-1@oksbi and rejects malformed strings", () => {
-  assert.equal(isValidUpiVpa("likithanr640-1@oksbi"), true);
-  assert.equal(normalizeUpiVpa("  LikithaNR640-1@OKSBI "), "likithanr640-1@oksbi");
+test("UPI VPA validation accepts valid handles and rejects malformed strings", () => {
+  assert.equal(isValidUpiVpa("operator@examplebank"), true);
+  assert.equal(normalizeUpiVpa("  Operator.Pay@ExampleBank "), "operator.pay@examplebank");
   assert.equal(isValidUpiVpa("not-a-vpa"), false);
   assert.throws(() => normalizeUpiVpa("invalid@@vpa"));
 });
@@ -125,7 +130,7 @@ test("RazorpayX sandbox UPI payout and webhook HMAC verification", async () => {
   const res = await executeRazorpayXUpiPayout({
     creds: null,
     fundAccountId: "fa_sbx_123",
-    upiVpa: "likithanr640-1@oksbi",
+    upiVpa: "operator@examplebank",
     amountInr: 2500,
     idempotencyKey: "idem_test_001",
     transactionId: "tx_001",
@@ -236,15 +241,120 @@ test("AI solver provider routing prioritizes direct Vault keys ahead of Vercel A
   );
 });
 
-test("UI masking helpers hide UPI VPA and transaction IDs cleanly", () => {
-  assert.equal(maskUpiVpa("likithanr640-1@oksbi"), "li••••••@oksbi");
-  assert.equal(maskTransactionId("pout_SBX1234567890"), "••••••7890");
+test("UI masking and server redaction helpers hide UPI VPA, payout, and receipt IDs permanently", () => {
+  assert.equal(maskUpiVpa("operator@examplebank"), "••••••••");
+  assert.equal(maskTransactionId("pout_SBX1234567890"), "••••••••");
   const redacted = redactUpiAndTxIds(
-    "Initialized default UPI likithanr640-1@oksbi ref pout_ABC12345 SBXUTR9988"
+    "Initialized default UPI operator@examplebank ref pout_ABC12345 SBXUTR9988"
   );
-  assert.equal(redacted.includes("likithanr640-1@oksbi"), false);
+  assert.equal(redacted.includes("operator@examplebank"), false);
   assert.equal(redacted.includes("pout_ABC12345"), false);
   assert.equal(redacted.includes("SBXUTR9988"), false);
+
+  const redWs = redactWorkspacePaymentFields({
+    id: "ws_1",
+    user_id: "usr_1",
+    display_name: "Operator",
+    default_upi_vpa: "operator@examplebank",
+    emergency_stop: false,
+    emergency_stop_reason: null,
+    emergency_stopped_at: null,
+    auto_discover_enabled: true,
+    auto_solve_enabled: false,
+    require_submission_approval: true,
+    require_payout_approval: true,
+    max_concurrent_tasks: 3,
+    preferred_ai_model: "google/gemini-3.5-flash-lite",
+    inr_per_usd: 84.5,
+    created_at: "2026-12-15T00:00:00Z",
+    updated_at: "2026-12-15T00:00:00Z",
+  });
+  assert.equal(redWs.default_upi_vpa, "••••••••");
+
+  const redAcc = redactPayoutAccount({
+    id: "acc_1",
+    user_id: "usr_1",
+    beneficiary_name: "Operator",
+    account_type: "vpa",
+    upi_vpa: "operator@examplebank",
+    provider: "razorpayx",
+    razorpay_contact_id: "cont_123",
+    razorpay_fund_account_id: "fa_456",
+    is_default: true,
+    is_verified: true,
+    created_at: "2026-12-15T00:00:00Z",
+    updated_at: "2026-12-15T00:00:00Z",
+  });
+  assert.equal(redAcc.upi_vpa, "••••••••");
+  assert.equal(redAcc.razorpay_contact_id, null);
+  assert.equal(redAcc.razorpay_fund_account_id, null);
+
+  const redTx = redactPayoutTransaction({
+    id: "tx_1",
+    user_id: "usr_1",
+    payout_account_id: "acc_1",
+    upi_vpa: "operator@examplebank",
+    amount_inr: 500,
+    currency: "INR",
+    provider: "razorpayx",
+    provider_mode: "sandbox",
+    approval_status: "approved",
+    status: "processed",
+    provider_payout_id: "pout_secret_123",
+    utr_reference: "SBXUTR1234",
+    idempotency_key: "idem_secret",
+    failure_reason: null,
+    provider_response: { raw: "secret" },
+    approved_at: "2026-12-15T00:00:00Z",
+    processed_at: "2026-12-15T00:00:00Z",
+    created_at: "2026-12-15T00:00:00Z",
+    updated_at: "2026-12-15T00:00:00Z",
+  });
+  assert.equal(redTx.upi_vpa, "••••••••");
+  assert.equal(redTx.provider_payout_id, "••••••••");
+  assert.equal(redTx.utr_reference, "••••••••");
+  assert.equal(redTx.idempotency_key, "••••••••");
+  assert.equal(redTx.provider_response, null);
+
+  const redRew = redactReward({
+    id: "rew_1",
+    user_id: "usr_1",
+    submission_id: "sub_1",
+    opportunity_id: "opp_1",
+    platform_slug: "github_bounties",
+    gross_amount: 100,
+    currency: "USD",
+    inr_equivalent: 8450,
+    status: "paid",
+    official_reference: "https://github.com/org/repo/pull/1",
+    confirmation_payload: {
+      settled_via: "sponsor_direct",
+      sponsor_receipt_ref: "stripe_payout_secret",
+    },
+    confirmed_at: "2026-12-15T00:00:00Z",
+    created_at: "2026-12-15T00:00:00Z",
+    updated_at: "2026-12-15T00:00:00Z",
+  });
+  assert.equal(
+    (redRew.confirmation_payload as Record<string, unknown>).sponsor_receipt_ref,
+    "••••••••"
+  );
+
+  const redAudit = redactAuditLog({
+    id: "aud_1",
+    user_id: "usr_1",
+    event_type: "payout.initiated",
+    severity: "security",
+    entity_type: "payout_transaction",
+    entity_id: "tx_1",
+    summary: "Initiated payout to operator@examplebank ref pout_XYZ999",
+    metadata: { sensitive: "operator@examplebank" },
+    ip_address: null,
+    created_at: "2026-12-15T00:00:00Z",
+  });
+  assert.equal(redAudit.summary.includes("operator@examplebank"), false);
+  assert.equal(redAudit.summary.includes("pout_XYZ999"), false);
+  assert.deepEqual(redAudit.metadata, {});
 });
 
 test("Sponsor payout profile detects Algora, Opire, Polar, and HackerOne rails cleanly", () => {

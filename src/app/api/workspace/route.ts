@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { redactWorkspacePaymentFields } from "@/lib/security/mask";
 import { isValidUpiVpa, normalizeUpiVpa } from "@/lib/security/vault";
 import { appendAuditLog, ensureWorkspaceInitialized } from "@/lib/workspace/bootstrap";
 
 const UpdateWorkspaceSchema = z.object({
   display_name: z.string().min(2).max(80).optional(),
-  default_upi_vpa: z.string().optional(),
+  default_upi_vpa: z.string().nullable().optional(),
   auto_discover_enabled: z.boolean().optional(),
   auto_solve_enabled: z.boolean().optional(),
   require_submission_approval: z.boolean().optional(),
@@ -39,13 +40,18 @@ export async function PATCH(request: Request) {
 
   const updates = { ...parsed.data };
   if (updates.default_upi_vpa !== undefined) {
-    if (!isValidUpiVpa(updates.default_upi_vpa)) {
-      return NextResponse.json(
-        { error: "Invalid UPI VPA format." },
-        { status: 400 }
-      );
+    const cleanInput = updates.default_upi_vpa?.trim() ?? "";
+    if (!cleanInput) {
+      updates.default_upi_vpa = null;
+    } else {
+      if (!isValidUpiVpa(cleanInput)) {
+        return NextResponse.json(
+          { error: "Invalid UPI VPA format." },
+          { status: 400 }
+        );
+      }
+      updates.default_upi_vpa = normalizeUpiVpa(cleanInput);
     }
-    updates.default_upi_vpa = normalizeUpiVpa(updates.default_upi_vpa);
   }
 
   const { data: workspace, error } = await supabase
@@ -69,8 +75,15 @@ export async function PATCH(request: Request) {
     entityType: "workspace",
     entityId: workspace.id,
     summary: "Updated LIMO automation & payment preferences.",
-    metadata: updates,
+    metadata: {
+      ...updates,
+      ...(updates.default_upi_vpa !== undefined
+        ? { default_upi_vpa: updates.default_upi_vpa ? "••••••••" : null }
+        : {}),
+    },
   });
 
-  return NextResponse.json({ workspace });
+  return NextResponse.json({
+    workspace: redactWorkspacePaymentFields(workspace),
+  });
 }

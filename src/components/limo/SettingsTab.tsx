@@ -3,8 +3,6 @@
 import { useState } from "react";
 import type { DashboardSnapshot, VaultProviderSlug } from "@/types/limo";
 import {
-  Eye,
-  EyeOff,
   KeyRound,
   Loader2,
   Save,
@@ -31,8 +29,7 @@ export function SettingsTab({ snapshot, onRefresh, onNotify }: SettingsTabProps)
   const [metaUsername, setMetaUsername] = useState("");
   const [isSandbox, setIsSandbox] = useState(false);
 
-  const [defaultUpi, setDefaultUpi] = useState(workspace.default_upi_vpa);
-  const [showDefaultUpi, setShowDefaultUpi] = useState(false);
+  const [newDefaultUpi, setNewDefaultUpi] = useState("");
   const [aiModel, setAiModel] = useState(workspace.preferred_ai_model);
   const [autoDiscover, setAutoDiscover] = useState(workspace.auto_discover_enabled);
   const [autoSolve, setAutoSolve] = useState(workspace.auto_solve_enabled);
@@ -120,23 +117,27 @@ export function SettingsTab({ snapshot, onRefresh, onNotify }: SettingsTabProps)
     e.preventDefault();
     setSaving("ws");
     try {
+      const payload: Record<string, unknown> = {
+        preferred_ai_model: aiModel,
+        auto_discover_enabled: autoDiscover,
+        auto_solve_enabled: autoSolve,
+        require_submission_approval: reqSubApproval,
+        require_payout_approval: reqPayApproval,
+      };
+      if (newDefaultUpi.trim()) {
+        payload.default_upi_vpa = newDefaultUpi.trim();
+      }
       const res = await fetch("/api/workspace", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          default_upi_vpa: defaultUpi,
-          preferred_ai_model: aiModel,
-          auto_discover_enabled: autoDiscover,
-          auto_solve_enabled: autoSolve,
-          require_submission_approval: reqSubApproval,
-          require_payout_approval: reqPayApproval,
-        }),
+        body: JSON.stringify(payload),
       });
       const json = (await res.json()) as { error?: string };
       if (!res.ok) {
         onNotify(json.error || "Failed to update preferences", "err");
         return;
       }
+      setNewDefaultUpi("");
       await onRefresh();
       onNotify("Workspace security & automation policies saved.", "ok");
     } finally {
@@ -359,29 +360,27 @@ export function SettingsTab({ snapshot, onRefresh, onNotify }: SettingsTabProps)
 
           <div>
             <label className="block text-xs text-slate-300 mb-1">
-              Default UPI VPA Destination
+              Default UPI VPA Destination{" "}
+              <span className="text-slate-500">
+                (
+                {workspace.default_upi_vpa
+                  ? "Configured · permanently hidden"
+                  : "Not configured"}
+                )
+              </span>
             </label>
-            <div className="flex items-center gap-2">
-              <input
-                type={showDefaultUpi ? "text" : "password"}
-                required
-                value={defaultUpi}
-                onChange={(e) => setDefaultUpi(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-[#070a0f] border border-slate-700 text-xs font-mono text-white focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={() => setShowDefaultUpi((prev) => !prev)}
-                className="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer shrink-0"
-                title={showDefaultUpi ? "Hide UPI ID" : "Reveal UPI ID"}
-              >
-                {showDefaultUpi ? (
-                  <EyeOff className="w-4 h-4" />
-                ) : (
-                  <Eye className="w-4 h-4" />
-                )}
-              </button>
-            </div>
+            <input
+              type="password"
+              value={newDefaultUpi}
+              onChange={(e) => setNewDefaultUpi(e.target.value)}
+              placeholder={
+                workspace.default_upi_vpa
+                  ? "•••••••• (enter new UPI ID only to replace)"
+                  : "Enter UPI ID (e.g. name@bank)"
+              }
+              autoComplete="off"
+              className="w-full px-3 py-2 rounded-xl bg-[#070a0f] border border-slate-700 text-xs font-mono text-white focus:outline-none"
+            />
           </div>
 
           <div>
@@ -510,7 +509,7 @@ export function SettingsTab({ snapshot, onRefresh, onNotify }: SettingsTabProps)
                     {log.event_type}
                   </td>
                   <td className="py-2 text-slate-200">
-                    {showDefaultUpi ? log.summary : redactUpiAndTxIds(log.summary)}
+                    {redactUpiAndTxIds(log.summary)}
                   </td>
                 </tr>
               ))}

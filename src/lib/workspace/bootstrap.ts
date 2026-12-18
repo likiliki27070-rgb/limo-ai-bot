@@ -78,8 +78,8 @@ export async function ensureWorkspaceInitialized(
       severity: "security",
       entityType: "workspace",
       entityId: workspace.id,
-      summary: "Initialized LIMO operator workspace with protected UPI target",
-      metadata: { upi_configured: true },
+      summary: "Initialized LIMO operator workspace with protected payment settings",
+      metadata: { upi_configured: Boolean(DEFAULT_UPI_ID) },
     });
   }
 
@@ -132,19 +132,21 @@ export async function ensureWorkspaceInitialized(
     .from("limo_platforms")
     .upsert(defaultPlatforms, { onConflict: "user_id,slug", ignoreDuplicates: true });
 
-  // Ensure default payout UPI account (likithanr640-1@oksbi) exists idempotently
-  await supabase.from("limo_payout_accounts").upsert(
-    {
-      user_id: user.id,
-      provider: "razorpayx",
-      account_type: "vpa",
-      upi_vpa: DEFAULT_UPI_ID,
-      beneficiary_name: workspace.display_name || "LIMO Beneficiary",
-      is_default: true,
-      is_verified: true,
-    },
-    { onConflict: "user_id,upi_vpa", ignoreDuplicates: true }
-  );
+  // Ensure optional operator-configured payout UPI account exists idempotently
+  if (DEFAULT_UPI_ID) {
+    await supabase.from("limo_payout_accounts").upsert(
+      {
+        user_id: user.id,
+        provider: "razorpayx",
+        account_type: "vpa",
+        upi_vpa: DEFAULT_UPI_ID,
+        beneficiary_name: workspace.display_name || "LIMO Beneficiary",
+        is_default: true,
+        is_verified: true,
+      },
+      { onConflict: "user_id,upi_vpa", ignoreDuplicates: true }
+    );
+  }
 
   return workspace;
 }

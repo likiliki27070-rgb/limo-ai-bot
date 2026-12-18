@@ -3,6 +3,12 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { metric } from "@vercel/functions";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import {
+  maskUpiVpa,
+  redactPayoutAccount,
+  redactPayoutTransaction,
+  redactReward,
+} from "@/lib/security/mask";
 import { isValidUpiVpa, normalizeUpiVpa } from "@/lib/security/vault";
 import { appendAuditLog, ensureWorkspaceInitialized } from "@/lib/workspace/bootstrap";
 import { resolveRazorpayXCredentials } from "@/lib/payments/razorpayx";
@@ -39,9 +45,9 @@ export async function GET() {
   ]);
 
   return NextResponse.json({
-    accounts: accounts.data ?? [],
-    transactions: txs.data ?? [],
-    rewards: rewards.data ?? [],
+    accounts: (accounts.data ?? []).map(redactPayoutAccount),
+    transactions: (txs.data ?? []).map(redactPayoutTransaction),
+    rewards: (rewards.data ?? []).map(redactReward),
   });
 }
 
@@ -72,7 +78,7 @@ export async function POST(request: Request) {
     );
   }
 
-  // Resolve payout account (defaults to likithanr640-1@oksbi)
+  // Resolve payout account by ID, explicit VPA, or the owner's default account
   let accountQuery = supabase
     .from("limo_payout_accounts")
     .select("*")
@@ -174,9 +180,12 @@ export async function POST(request: Request) {
     severity: "security",
     entityType: "payout_transaction",
     entityId: tx.id,
-    summary: `Initiated INR ${parsed.data.amount_inr} payout to UPI ${account.upi_vpa} (${providerMode} mode); awaiting owner authorization.`,
+    summary: `Initiated INR ${parsed.data.amount_inr} payout to UPI ${maskUpiVpa(account.upi_vpa)} (${providerMode} mode); awaiting owner authorization.`,
   });
 
   metric("limo.payouts.initiated", 1, { mode: providerMode });
-  return NextResponse.json({ transaction: tx, availableInr });
+  return NextResponse.json({
+    transaction: redactPayoutTransaction(tx),
+    availableInr,
+  });
 }

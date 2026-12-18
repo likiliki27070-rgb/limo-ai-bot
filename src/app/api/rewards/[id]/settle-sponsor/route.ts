@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { metric } from "@vercel/functions";
+import { redactReward } from "@/lib/security/mask";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   appendAuditLog,
@@ -104,11 +105,10 @@ export async function POST(
     severity: "info",
     entityType: "reward",
     entityId: reward.id,
-    summary: `Settled ${reward.currency} ${reward.gross_amount} (INR ${reward.inr_equivalent}) directly via ${parsed.data.payout_rail.trim()} (ref: ${parsed.data.sponsor_receipt_ref.trim()})`,
+    summary: `Settled ${reward.currency} ${reward.gross_amount} (INR ${reward.inr_equivalent}) directly via ${parsed.data.payout_rail.trim()} (receipt redacted)`,
     metadata: {
       settled_via: "sponsor_direct",
       payout_rail: parsed.data.payout_rail.trim(),
-      sponsor_receipt_ref: parsed.data.sponsor_receipt_ref.trim(),
     },
   });
 
@@ -117,5 +117,5 @@ export async function POST(
     outcome: "processed",
   });
 
-  return NextResponse.json({ reward: updated });
+  return NextResponse.json({ reward: redactReward(updated) });
 }

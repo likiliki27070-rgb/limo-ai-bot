@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { redactWorkspacePaymentFields } from "@/lib/security/mask";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { appendAuditLog, ensureWorkspaceInitialized } from "@/lib/workspace/bootstrap";
@@ -70,5 +71,7 @@ export async function POST(request: Request) {
       : "Emergency Stop released by operator.",
   });
 
-  return NextResponse.json({ workspace });
+  return NextResponse.json({
+    workspace: redactWorkspacePaymentFields(workspace),
+  });
 }

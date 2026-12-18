@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { metric } from "@vercel/functions";
-import { maskUpiVpa } from "@/lib/security/mask";
+import {
+  maskTransactionId,
+  maskUpiVpa,
+  redactPayoutTransaction,
+} from "@/lib/security/mask";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { appendAuditLog, ensureWorkspaceInitialized } from "@/lib/workspace/bootstrap";
 import {
@@ -13,7 +17,7 @@ import type { Json } from "@/types/database";
 
 const AuthorizeSchema = z.object({
   decision: z.enum(["approve", "cancel"]),
-  confirm_upi_vpa: z.string().min(4),
+  confirm_upi_vpa: z.string().min(4).optional(),
 });
 
 export async function POST(
@@ -78,10 +82,12 @@ export async function POST(
       severity: "info",
       entityType: "payout_transaction",
       entityId: tx.id,
-      summary: `Owner cancelled payout ${tx.id} to ${tx.upi_vpa}`,
+      summary: `Owner cancelled payout ${tx.id} to ${maskUpiVpa(tx.upi_vpa)}`,
     });
 
-    return NextResponse.json({ transaction: cancelled });
+    return NextResponse.json({
+      transaction: cancelled ? redactPayoutTransaction(cancelled) : null,
+    });
   }
 
   if (workspace.emergency_stop) {
@@ -91,13 +97,16 @@ export async function POST(
     );
   }
 
-  if (
-    parsed.data.confirm_upi_vpa.trim().toLowerCase() !==
-    tx.upi_vpa.trim().toLowerCase()
-  ) {
+  const confirmationInput = (parsed.data.confirm_upi_vpa ?? "").trim();
+  const matchesStoredVpa =
+    confirmationInput.toLowerCase() === tx.upi_vpa.trim().toLowerCase();
+  const explicitKeywordConfirm = confirmationInput.toUpperCase() === "AUTHORIZE";
+
+  if (!matchesStoredVpa && !explicitKeywordConfirm) {
     return NextResponse.json(
       {
-        error: `UPI confirmation mismatch. Please confirm exact destination VPA (${maskUpiVpa(tx.upi_vpa)}).`,
+        error:
+          "Authorization confirmation failed. Re-enter your authorized UPI VPA or type AUTHORIZE.",
       },
       { status: 400 }
     );
@@ -170,11 +179,11 @@ export async function POST(
       severity: "security",
       entityType: "payout_transaction",
       entityId: tx.id,
-      summary: `Owner authorized INR ${tx.amount_inr} UPI transfer to ${account.upi_vpa} (${execResult.mode}): status=${execResult.status}, ref=${execResult.providerPayoutId || "n/a"}, utr=${execResult.utrReference || "pending"}`,
+      summary: `Owner authorized INR ${tx.amount_inr} UPI transfer to ${maskUpiVpa(account.upi_vpa)} (${execResult.mode}): status=${execResult.status}`,
       metadata: {
         mode: execResult.mode,
-        provider_payout_id: execResult.providerPayoutId,
-        utr: execResult.utrReference,
+        masked_ref: maskTransactionId(execResult.providerPayoutId),
+        masked_utr: maskTransactionId(execResult.utrReference),
       },
     });
 
@@ -184,7 +193,9 @@ export async function POST(
     });
     metric("limo.payouts.duration_ms", performance.now() - startedAt);
 
-    return NextResponse.json({ transaction: updatedTx });
+    return NextResponse.json({
+      transaction: updatedTx ? redactPayoutTransaction(updatedTx) : null,
+    });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Payout execution failed";
     metric("limo.payouts.processed", 1, { outcome: "error" });

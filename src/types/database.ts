@@ -14,7 +14,7 @@ export type Database = {
           id: string;
           user_id: string;
           display_name: string;
-          default_upi_vpa: string;
+          default_upi_vpa: string | null;
           emergency_stop: boolean;
           emergency_stop_reason: string | null;
           emergency_stopped_at: string | null;
@@ -32,7 +32,7 @@ export type Database = {
           id?: string;
           user_id: string;
           display_name?: string;
-          default_upi_vpa?: string;
+          default_upi_vpa?: string | null;
           emergency_stop?: boolean;
           emergency_stop_reason?: string | null;
           emergency_stopped_at?: string | null;

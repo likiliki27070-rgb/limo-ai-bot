@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { maskUpiVpa, redactPayoutAccount } from "@/lib/security/mask";
 import { isValidUpiVpa, normalizeUpiVpa } from "@/lib/security/vault";
 import { appendAuditLog, ensureWorkspaceInitialized } from "@/lib/workspace/bootstrap";
 import {
@@ -30,7 +31,7 @@ export async function POST(request: Request) {
   const parsed = AddAccountSchema.safeParse(body);
   if (!parsed.success || !isValidUpiVpa(parsed.data.upi_vpa)) {
     return NextResponse.json(
-      { error: "Invalid UPI ID format (expected format like name@oksbi)." },
+      { error: "Invalid UPI ID format (expected format like name@bank)." },
       { status: 400 }
     );
   }
@@ -90,10 +91,13 @@ export async function POST(request: Request) {
       severity: "security",
       entityType: "payout_account",
       entityId: account.id,
-      summary: `Linked authorized UPI VPA ${cleanVpa} (${rzp.mode} mode)`,
+      summary: `Linked authorized UPI account ${maskUpiVpa(cleanVpa)} (${rzp.mode} mode)`,
     });
 
-    return NextResponse.json({ account, mode: rzp.mode });
+    return NextResponse.json({
+      account: redactPayoutAccount(account),
+      mode: rzp.mode,
+    });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to link UPI account" },

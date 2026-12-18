@@ -8,6 +8,13 @@ import type {
   VaultCredentialSummary,
 } from "@/types/limo";
 import { ensureWorkspaceInitialized } from "@/lib/workspace/bootstrap";
+import {
+  redactAuditLog,
+  redactPayoutAccount,
+  redactPayoutTransaction,
+  redactReward,
+  redactWorkspacePaymentFields,
+} from "@/lib/security/mask";
 
 export async function loadDashboardSnapshot(
   supabase: SupabaseClient<Database>,
@@ -249,18 +256,18 @@ export async function loadDashboardSnapshot(
   });
 
   return {
-    workspace,
+    workspace: redactWorkspacePaymentFields(workspace),
     metrics,
     platforms,
     platformPerformance,
     opportunities,
     tasks,
     submissions,
-    rewards,
-    payoutAccounts,
-    payoutTransactions,
+    rewards: rewards.map(redactReward),
+    payoutAccounts: payoutAccounts.map(redactPayoutAccount),
+    payoutTransactions: payoutTransactions.map(redactPayoutTransaction),
     vaultCredentials,
     automationRuns,
-    auditLogs,
+    auditLogs: auditLogs.map(redactAuditLog),
   };
 }

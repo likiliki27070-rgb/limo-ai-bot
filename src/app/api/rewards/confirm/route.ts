@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { redactReward } from "@/lib/security/mask";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { appendAuditLog, ensureWorkspaceInitialized } from "@/lib/workspace/bootstrap";
@@ -111,5 +112,5 @@ export async function POST(request: Request) {
     summary: `Confirmed reward ${currency} ${gross_amount} (INR ${inrEquivalent}) with reference ${official_reference}`,
   });
 
-  return NextResponse.json({ reward });
+  return NextResponse.json({ reward: redactReward(reward) });
 }

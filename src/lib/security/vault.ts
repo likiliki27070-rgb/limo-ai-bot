@@ -2,8 +2,8 @@ import crypto from "node:crypto";
 
 const UPI_VPA_REGEX = /^[a-zA-Z0-9._-]{2,255}@[a-zA-Z]{2,64}$/;
 
-export const DEFAULT_UPI_ID =
-  process.env.LIMO_DEFAULT_UPI_ID || "likithanr640-1@oksbi";
+export const DEFAULT_UPI_ID: string | null =
+  process.env.LIMO_DEFAULT_UPI_ID?.trim() || null;
 
 export function isValidUpiVpa(vpa: string): boolean {
   return UPI_VPA_REGEX.test(vpa.trim());

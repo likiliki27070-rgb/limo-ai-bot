@@ -18,8 +18,8 @@ CREATE TABLE IF NOT EXISTS public.limo_workspaces (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL UNIQUE REFERENCES auth.users(id) ON DELETE CASCADE,
   display_name text NOT NULL DEFAULT 'LIMO Operator',
-  default_upi_vpa text NOT NULL DEFAULT 'likithanr640-1@oksbi'
-    CHECK (default_upi_vpa ~ '^[a-zA-Z0-9._-]{2,255}@[a-zA-Z]{2,64}$'),
+  default_upi_vpa text
+    CHECK (default_upi_vpa IS NULL OR default_upi_vpa ~ '^[a-zA-Z0-9._-]{2,255}@[a-zA-Z]{2,64}$'),
   emergency_stop boolean NOT NULL DEFAULT false,
   emergency_stop_reason text,
   emergency_stopped_at timestamptz,
